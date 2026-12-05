@@ -15,6 +15,14 @@ const BIG_STAGE = 500
 const MAX_NEEDS = 5
 const TRUNK = new Set(['main', 'master'])
 const ORDER = { waiting: 0, busy: 1, idle: 2 }
+// Why a tab waits: Claude Code's `waitingFor` word, read from its own code (build 2.1.336) and, for
+// `input needed`, seen live on 5 Dec 2026. Exact words only. Any other word (the program has more, from
+// terminal sessions) keeps the plain line, and the word itself is never shown.
+const WHY = {
+  'permission prompt': { short: 'permission prompt', hint: 'A permission prompt is open in this tab: Claude Code waits for you to allow or deny.' },
+  'input needed': { short: 'question', hint: 'This tab asks you a question and waits for your answer.' },
+}
+const WAITING_HINT = 'Claude Code marks this tab as waiting. That usually means a permission prompt or a question is open in it.'
 
 const kTokens = n => `${Math.round(n / 1000)}k`
 const count = n => n.toLocaleString('en-US')
@@ -36,12 +44,17 @@ function modelLabel(id) {
 
 function tabRow(t, branches) {
   const ctx = typeof t.ctx === 'number' && t.ctx >= 0 ? t.ctx : null
+  const status = t.status === 'busy' || t.status === 'waiting' ? t.status : 'idle'
+  const why = status === 'waiting' && typeof t.waitingFor === 'string' && Object.hasOwn(WHY, t.waitingFor) ? t.waitingFor : ''
   return {
     id: String(t.id ?? ''),
     title: String(t.title || t.name || 'Untitled tab').slice(0, 90),
     repo: String(t.repo ?? ''),
     branch: branches.get(t.root) ?? '',
-    status: t.status === 'busy' || t.status === 'waiting' ? t.status : 'idle',
+    status,
+    // 'permission prompt', 'question' or '' (not known).
+    why: why ? WHY[why].short : '',
+    whyHint: why ? WHY[why].hint : '',
     ctx,
     level: ctxLevel(ctx),
     // Share of the hand-over mark, 0..1: what the gauge draws.
@@ -71,7 +84,7 @@ function repoRow(r) {
 }
 
 /**
- * tabs:  [{ id, name, title, repo, root, status, ctx, model, last }]
+ * tabs:  [{ id, name, title, repo, root, status, waitingFor, ctx, model, last }]
  * repos: [{ root, label, branch, ahead, behind, total, staged, fresh, error }]
  */
 function buildRobot({ tabs = [], repos = [], errors = [], now = Date.now() } = {}) {
@@ -84,7 +97,7 @@ function buildRobot({ tabs = [], repos = [], errors = [], now = Date.now() } = {
   const needs = []
   const add = (level, text, hint) => needs.push({ level, text, hint })
   for (const t of tabRows) {
-    if (t.status === 'waiting') add('act', `Waiting: ${t.title}`, 'Claude Code marks this tab as waiting. That usually means a permission prompt or a question is open in it.')
+    if (t.status === 'waiting') add('act', `Waiting${t.why ? ` (${t.why})` : ''}: ${t.title}`, t.whyHint || WAITING_HINT)
   }
   for (const r of repoRows) {
     if (!r.error && r.staged > BIG_STAGE && TRUNK.has(r.branch)) {

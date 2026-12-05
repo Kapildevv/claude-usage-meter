@@ -73,6 +73,27 @@ test('needs you: most serious first, whole counts, capped at five', () => {
   assert.equal(m.repos[0].label, 'proj') // most files first
 })
 
+test('why a tab waits: two known words are named, anything else keeps the plain line and is never shown', () => {
+  const m = buildRobot({
+    tabs: [
+      tab('p', { status: 'waiting', waitingFor: 'permission prompt', title: 'Wants to run' }),
+      tab('q', { status: 'waiting', waitingFor: 'input needed', title: 'Asks' }),
+      tab('u', { status: 'waiting', waitingFor: 'goal proposal <b>', title: 'Unknown' }),
+      tab('o', { status: 'waiting', waitingFor: 'toString', title: 'Inherited' }),
+      tab('n', { status: 'waiting', waitingFor: 42, title: 'Odd' }),
+      tab('i', { status: 'idle', waitingFor: 'permission prompt', title: 'Done' }),
+    ],
+  })
+  assert.deepEqual(m.needs.map(n => n.text), ['Waiting (permission prompt): Wants to run', 'Waiting (question): Asks', 'Waiting: Unknown', 'Waiting: Inherited', 'Waiting: Odd'])
+  assert.match(m.needs[0].hint, /allow or deny/)
+  assert.match(m.needs[1].hint, /question/)
+  assert.match(m.needs[2].hint, /usually means a permission prompt or a question/)
+  const why = Object.fromEntries(m.tabs.map(t => [t.id, t.why]))
+  assert.deepEqual(why, { p: 'permission prompt', q: 'question', u: '', o: '', n: '', i: '' })
+  assert.doesNotMatch(JSON.stringify(m), /goal proposal|<b>/)
+  assert.match(statusText(m).tooltip, /● Waiting \(permission prompt\): Wants to run/)
+})
+
 test('all clear: a long but ordinary tab and a few staged files ask for nothing', () => {
   const m = buildRobot({ tabs: [tab('a', { ctx: 320_000 }), tab('b', { status: 'busy' })], repos: [repo('proj', { total: 12, staged: 12 })] })
   assert.equal(m.needsTotal, 0)

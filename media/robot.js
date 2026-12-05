@@ -78,7 +78,8 @@
       const [mark, word] = STATE[t.status] || STATE.idle
       const st = el('span', `st ${t.status}`, mark)
       const name = el('span', 'g-name', st, t.title)
-      const where = [t.repo && (t.branch ? `${t.repo} · ${t.branch}` : t.repo), t.model, word === 'idle' ? (t.last ? `idle ${ago(t.last).replace(' ago', '')}` : 'idle') : word].filter(Boolean).join(' · ')
+      const state = word === 'idle' ? (t.last ? `idle ${ago(t.last).replace(' ago', '')}` : 'idle') : t.status === 'waiting' && t.why ? `waiting: ${t.why}` : word
+      const where = [t.repo && (t.branch ? `${t.repo} · ${t.branch}` : t.repo), t.model, state].filter(Boolean).join(' · ')
       const figure = t.ctx === null ? '–' : kTokens(t.ctx)
       const hover = `${t.title}\n${t.ctx === null ? 'Context not read yet' : `${count(t.ctx)} tokens of context; hand over at ${kTokens(m.marks.high)}`}\n${where}`
       card.append(gauge(name, t.fill, t.level === 'none' ? 'ok' : t.level, figure, where, hover))

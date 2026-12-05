@@ -3,7 +3,7 @@
 //   ~/.claude/projects/<slug>/<session>.jsonl   the last 256 KB, for title, context and model
 //   git status                       of each folder a session works in, counts only
 // Nothing is written, nothing is sent anywhere, and no file name, command or
-// message text leaves this file: only titles, folder names and numbers.
+// message text leaves this file: only titles, folder names, status words and numbers.
 'use strict'
 const fs = require('fs')
 const os = require('os')
@@ -51,7 +51,9 @@ function pidAlive(pid) {
  * The running sessions, from the registry. Whitelisted fields only: a record
  * also holds a messaging socket path and bridge ids, which stay in the file.
  * A pid can be reused after a crash; the stale record then shows as a tab
- * until Claude Code removes it.
+ * until Claude Code removes it. A spare (a process Claude Code starts ahead of
+ * the next tab) is not a tab: the program reads the flag as `spare === true`
+ * and passes over such records itself (build 2.1.336).
  */
 function readSessions(home = CLAUDE, alive = pidAlive) {
   const dir = path.join(home, 'sessions')
@@ -60,15 +62,19 @@ function readSessions(home = CLAUDE, alive = pidAlive) {
     if (!name.endsWith('.json')) continue
     const rec = readJson(path.join(dir, name))
     if (!rec || typeof rec !== 'object') continue
+    if (rec.spare === true) continue
     if (!Number.isInteger(rec.pid) || rec.pid <= 0) continue
     if (typeof rec.sessionId !== 'string' || !SESSION_ID.test(rec.sessionId)) continue
     if (typeof rec.cwd !== 'string' || !rec.cwd) continue
     if (!alive(rec.pid)) continue
+    const status = rec.status === 'busy' || rec.status === 'waiting' ? rec.status : 'idle'
     out.push({
       id: rec.sessionId,
       cwd: rec.cwd,
       name: typeof rec.name === 'string' ? rec.name.slice(0, 90) : '',
-      status: rec.status === 'busy' || rec.status === 'waiting' ? rec.status : 'idle',
+      status,
+      // Why it waits ('permission prompt', 'input needed', ...); model.js shows known words only.
+      waitingFor: status === 'waiting' && typeof rec.waitingFor === 'string' ? rec.waitingFor.slice(0, 40) : '',
       last: num(rec.statusUpdatedAt) || num(rec.updatedAt) || num(rec.startedAt),
     })
   }
@@ -260,7 +266,7 @@ class Reader {
       const top = this.tops.get(k)
       if (top) roots.set(key(top), top)
       const f = tabFacts(transcriptFor(this.home, s.cwd, s.id))
-      tabs.push({ id: s.id, name: s.name, title: f.title, repo: path.basename(top ?? s.cwd), root: top ? key(top) : undefined, status: s.status, ctx: f.ctx, model: f.model, last: s.last })
+      tabs.push({ id: s.id, name: s.name, title: f.title, repo: path.basename(top ?? s.cwd), root: top ? key(top) : undefined, status: s.status, waitingFor: s.waitingFor, ctx: f.ctx, model: f.model, last: s.last })
     }
     const repos = []
     for (const [k, top] of git ? roots : []) {

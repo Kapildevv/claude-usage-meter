@@ -62,11 +62,22 @@ test('sessions: whitelisted fields of live, well-formed records only', () => {
   session(dir, 102) // its process is gone
   session(dir, 103, { sessionId: '..\\..\\elsewhere' })
   session(dir, 104, { cwd: 42 })
+  session(dir, 106, { spare: true }) // started ahead of the next tab: not a tab
   fs.writeFileSync(path.join(dir, 'sessions', 'junk.json'), '{ not json')
   fs.writeFileSync(path.join(dir, 'sessions', '105.key'), 'secret')
   const got = readSessions(dir, pid => pid !== 102)
-  assert.deepEqual(got, [{ id: ID, cwd: path.join(dir, 'work'), name: 'work-1a', status: 'waiting', last: 9 }])
+  assert.deepEqual(got, [{ id: ID, cwd: path.join(dir, 'work'), name: 'work-1a', status: 'waiting', waitingFor: '', last: 9 }])
   assert.deepEqual(readSessions(path.join(dir, 'missing')), [])
+})
+
+test('sessions: why a tab waits is kept only while it waits; spare counts only when exactly true', () => {
+  const dir = home()
+  session(dir, 201, { status: 'waiting', waitingFor: 'permission prompt' })
+  session(dir, 202, { status: 'idle', waitingFor: 'permission prompt' }) // left over: not waiting any more
+  session(dir, 203, { status: 'waiting', waitingFor: { odd: 1 } })
+  session(dir, 204, { status: 'waiting', waitingFor: 'x'.repeat(100), spare: 'true' })
+  const got = readSessions(dir, () => true).map(s => `${s.status}|${s.waitingFor}`).sort()
+  assert.deepEqual(got, ['idle|', 'waiting|', 'waiting|permission prompt', `waiting|${'x'.repeat(40)}`].sort())
 })
 
 test('a transcript tail: context of the last main-thread reply, the title, the model', () => {
@@ -143,7 +154,7 @@ test('the reader: one status per repository, re-read after 30 s, no process at a
   const cwd = path.join(dir, 'work')
   session(dir, 101, { status: 'busy' })
   session(dir, 106, { sessionId: 'bbbbbbbb-1111-2222-3333-444444444444', cwd: path.join(cwd, 'sub') })
-  session(dir, 107, { sessionId: 'cccccccc-1111-2222-3333-444444444444', cwd: path.join(dir, 'loose') })
+  session(dir, 107, { sessionId: 'cccccccc-1111-2222-3333-444444444444', cwd: path.join(dir, 'loose'), status: 'waiting', waitingFor: 'input needed' })
   transcript(dir, cwd, ID, [line({ type: 'ai-title', aiTitle: 'Main tab' }), reply({ input_tokens: 400_000 })])
   const git = fakeGit({
     top: at => (at.startsWith(cwd) ? { out: [`${cwd}\n`] } : { error: 'not a git repository' }),
@@ -164,6 +175,7 @@ test('the reader: one status per repository, re-read after 30 s, no process at a
   const main = full.tabs.find(t => t.id === ID)
   assert.deepEqual([main.title, main.ctx, main.status, main.repo, main.root], ['Main tab', 400_000, 'busy', 'work', full.repos[0].root])
   assert.equal(full.tabs.find(t => t.repo === 'loose').root, undefined)
+  assert.deepEqual(full.tabs.map(t => t.waitingFor).sort(), ['', '', 'input needed'])
   assert.ok(!JSON.stringify(full).includes('secret'))
 
   now += 29_000

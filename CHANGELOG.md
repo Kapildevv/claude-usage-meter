@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.1
+
+- **Robot tab: why a tab waits.** A waiting tab now says what it waits on, as Claude Code records it: `Waiting
+  (permission prompt)` or `Waiting (question)`, in Needs you, in the tab's row and in the status bar item's hover.
+  Any other reason keeps the plain `Waiting` line.
+- **Robot tab: spare processes are not tabs.** A process Claude Code starts ahead of the next tab is no longer counted.
+
 ## 0.6.0
 
 - **Added: the Robot tab** (**Claude: Show Robot Dashboard**, or click the new status bar item). One page for every

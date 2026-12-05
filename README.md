@@ -77,7 +77,8 @@ one session, the Robot tab shows every Claude Code tab open on this computer, in
   as waiting or a tab is almost full: `2/10 🔔 1`. The bell never counts repositories: those are read only while
   the tab is open.
 - **Needs you:** what wants a decision, most serious first (● act now, ▲ worth a look), at most 5.
-  - a tab Claude Code marks as waiting (usually a permission prompt or a question is open in it)
+  - a tab Claude Code marks as waiting, with the reason when Claude Code gives a known one: `Waiting (permission
+    prompt)` or `Waiting (question)`; otherwise just `Waiting`
   - more than 500 files staged in a repository (act now when it is on `main` or `master`)
   - a tab at 500k tokens or more
   - a folder git cannot read
@@ -125,7 +126,8 @@ stacks. Change it with `claudeUsageMeter.notify.style`.
   using your Claude Code sign-in from `~/.claude/.credentials.json`.
 - **Session transcripts** in `~/.claude/projects/` supply prompts, steps, agents, tokens and plugin
   use. They are read in a background thread so the editor never stalls.
-- **The Robot tab** reads Claude Code's list of running sessions in `~/.claude/sessions/`, the last 256 KB of
+- **The Robot tab** reads Claude Code's list of running sessions in `~/.claude/sessions/` (skipping spare processes
+  started ahead of the next tab), the last 256 KB of
   each one's transcript (title, context size, model) and `git status` of each folder a session works in.
   It keeps the titles Claude Code gave the tabs, folder and branch names and counts only (never what you typed), and runs `git status` at most every 30 seconds per
   repository, and only while the tab is visible.
