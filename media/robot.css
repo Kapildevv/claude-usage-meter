@@ -1,0 +1,32 @@
+/* The Robot tab. Loaded after plan.css and built from its pieces (card, gauge,
+   meter, stats, block): only what the Plan tab does not have is here. */
+
+.needs { display: grid; gap: 2px; }
+.need { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 8px; padding: 5px 8px; border-radius: 6px; overflow-wrap: anywhere; }
+.need:hover { background: var(--hover); }
+.need .mark { text-align: center; font-weight: 700; }
+.need.act .mark { color: var(--bad); }
+.need.look .mark { color: var(--warn); }
+.need.more:hover { background: none; }
+.clear { color: var(--ok); font-weight: 600; padding: 5px 8px; }
+
+.robot .block { margin-bottom: 18px; }
+.robot .stats { margin-top: 0; }
+.stat .v.warn { color: var(--warn); }
+.stat .v.bad { color: var(--bad); }
+
+/* A tab's title needs more room than a plan window's name. */
+.robot .gauge { grid-template-columns: minmax(120px, 2.2fr) minmax(70px, 1.2fr) 52px minmax(0, 1.7fr); }
+.robot .g-name { font-weight: 500; }
+.st { display: inline-block; width: 16px; color: var(--muted); }
+.st.busy { color: var(--run); }
+.st.waiting { color: var(--warn); }
+
+.r-legend { color: var(--muted); font-size: 0.86em; margin: 7px 2px 0; }
+.r-foot { color: var(--muted); font-size: 0.86em; margin: 18px 2px 0; }
+
+@media (max-width: 560px) {
+  .robot .gauge { grid-template-columns: minmax(0, 1fr) 52px; row-gap: 3px; }
+  .robot .gauge .meter { grid-column: 1 / -1; grid-row: 2; }
+  .robot .gauge .g-reset { grid-column: 1 / -1; grid-row: 3; }
+}

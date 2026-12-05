@@ -1,0 +1,100 @@
+{
+  "name": "claude-usage-meter",
+  "displayName": "Claude Usage Meter",
+  "description": "Your Claude plan limits (5-hour, weekly and per-model weeks) in the status bar, with a Plan tab for what each Claude Code session spends them on: prompts, steps, agents, tokens and unused plugins. A Robot tab shows every open Claude Code tab at once: which are marked waiting, how full each one is, and uncommitted files per repository.",
+  "version": "0.6.0",
+  "publisher": "kapildevv",
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#1E1A17",
+    "theme": "dark"
+  },
+  "license": "UNLICENSED",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Visualization",
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished",
+    "onWebviewPanel:claudePlanProgress",
+    "onWebviewPanel:claudeRobot"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "claudeUsageMeter.showPlan",
+        "title": "Show Plan Progress",
+        "category": "Claude",
+        "icon": "$(checklist)"
+      },
+      {
+        "command": "claudeUsageMeter.showRobot",
+        "title": "Show Robot Dashboard",
+        "category": "Claude",
+        "icon": "$(hubot)"
+      }
+    ],
+    "configuration": {
+      "title": "Claude Usage Meter",
+      "properties": {
+        "claudeUsageMeter.stepItem": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show a second status bar item while Claude works: a spinner with the plan position (3/7) and how many agents are running. The step itself is in its hover."
+        },
+        "claudeUsageMeter.robotItem": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the Robot status bar item: Claude Code tabs working of tabs open (2/10), with a bell and a count when Claude Code marks a tab as waiting or a tab is almost full. Click it for the Robot tab."
+        },
+        "claudeUsageMeter.notify.style": {
+          "type": "string",
+          "enum": [
+            "statusBar",
+            "popup",
+            "off"
+          ],
+          "enumDescriptions": [
+            "One line in the status bar for 12 seconds; the next notice replaces it. Nothing pops up.",
+            "One popup at a time, everything from one update in a single message; notices that come while a popup is up go to the status bar line instead.",
+            "No notices at all."
+          ],
+          "default": "statusBar",
+          "description": "How agent, step and turn notices are shown. They never stack: each update is summed up in one message."
+        },
+        "claudeUsageMeter.notify.agentFinished": {
+          "type": "boolean",
+          "default": true,
+          "description": "Include in notices: when a sub-agent or workflow agent finishes."
+        },
+        "claudeUsageMeter.notify.agentFailed": {
+          "type": "boolean",
+          "default": true,
+          "description": "Include in notices: when a sub-agent or workflow agent fails."
+        },
+        "claudeUsageMeter.notify.turnEnded": {
+          "type": "boolean",
+          "default": true,
+          "description": "Include in notices: when Claude finishes a turn and waits for you."
+        },
+        "claudeUsageMeter.notify.stepDone": {
+          "type": "boolean",
+          "default": true,
+          "description": "Include in notices: when a checklist step is ticked. Steps taken from Claude's progress notes never notify."
+        }
+      }
+    }
+  },
+  "keywords": [
+    "claude",
+    "claude code",
+    "usage",
+    "rate limit",
+    "tokens",
+    "anthropic"
+  ]
+}
