@@ -2,12 +2,14 @@
 'use strict'
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { doing, floorKey, layout, line, move, route, span, spotOf, wire } = require('../media/office.js')
+const { asked, doing, facing, factWords, floorKey, inLine, layout, line, move, route, saying, span, spotOf, wire } = require('../media/office.js')
 
 const figure = (key, place, seat, desk) => ({ key, place, seat, desk })
 const model = (over = {}) => ({ desks: 8, plates: Array(8).fill(''), seats: { ceo: 1, cafe: 4, meeting: 0 }, figures: [], ...over })
 const inside = (p, r) => p.x > r.x && p.x < r.x + r.w && p.y > r.y && p.y < r.y + r.h
 const HEAD_ROOM = 32 + 60 // the back wall, and the heads of those behind the table
+/** A standing figure with its name. */
+const standing = s => ({ l: s.x - 28, r: s.x + 28, t: s.y - 62, b: s.y + 18 })
 const BIG = model({ desks: 24, seats: { ceo: 5, cafe: 24, meeting: 7 } })
 
 for (const width of [300, 560, 760, 900, 1240, 2400]) {
@@ -146,7 +148,7 @@ test('HR\'s small room stands in the corner, against two walls, and takes the pl
 })
 
 test('a call\'s line runs from phone to phone and crosses no face, no desk and no name', () => {
-  for (const m of [model({ seats: { ceo: 1, cafe: 4, meeting: 12 } }), BIG]) for (const width of [560, 900, 1240]) {
+  for (const m of [model({ seats: { ceo: 1, cafe: 4, meeting: 12 } }), BIG, model({ manager: {} }), { ...BIG, manager: {} }]) for (const width of [560, 900, 1240]) {
     const plan = layout(m, width)
     const hr = plan.spots.payroll[0]
     const solid = [...plan.desks, hr].flatMap(s => [
@@ -155,6 +157,7 @@ test('a call\'s line runs from phone to phone and crosses no face, no desk and n
       ...(s === hr ? [] : [{ what: 'name', l: s.x - (s.room - 8) / 2, r: s.x + (s.room - 8) / 2, t: s.y + 32, b: s.y + 62 }]),
     ])
     solid.push({ what: 'sign', l: plan.rooms.hr.x + 14, r: plan.rooms.hr.x + 32, t: plan.rooms.hr.y + 4, b: plan.rooms.hr.y + 18 }, { what: 'sign', l: 14, r: 96, t: plan.rooms.work.y + 30, b: plan.rooms.work.y + 46 })
+    for (const b of plan.spots.manager ? [standing(plan.spots.manager[0])] : []) solid.push({ what: 'manager', ...b })
     const ends = [...plan.desks, hr, plan.spots.meeting[0], plan.spots.meeting[1]]
     for (const n of [1, 2, 3]) for (const a of ends) for (const b of ends) if (a !== b) {
       const way = line(plan, a, b, n)
@@ -186,4 +189,96 @@ test('a big team gets a back row, not a second table: the office stays low', () 
   const plan = layout(model({ desks: 17, seats: { ceo: 2, cafe: 4, meeting: 19 } }), 860) // a real repository, 26 Dec 2026
   assert.ok(plan.spots.meeting.length >= 19)
   assert.ok(plan.rooms.meeting.h <= 345, `${plan.rooms.meeting.h}`) // a second table made it 452
+})
+
+test('the manager stands at the end of the corridor, clear of everybody, with room for a bubble', () => {
+  const apart = (a, b, what) => assert.ok(a.r <= b.l || b.r <= a.l || a.b <= b.t || b.b <= a.t, `${what}: ${JSON.stringify([a, b])}`)
+  for (const m of [model(), model({ desks: 12 }), BIG]) for (const width of [560, 640, 760, 900, 1000, 1240]) {
+    const before = layout(m, width)
+    const plan = layout({ ...m, manager: {} }, width)
+    assert.equal(before.spots.manager, undefined)
+    assert.ok(plan.height - before.height <= 56, 'the office stays low')
+    assert.deepEqual(plan.rooms.meeting, before.rooms.meeting)
+    const [spot] = plan.spots.manager
+    const { bubble } = spot
+    const body = standing(spot)
+    const say = { l: bubble.x, r: bubble.x + bubble.w, t: bubble.y, b: bubble.y + bubble.h }
+    const wall = plan.rooms.work.y + 20
+    for (const [what, b] of [['body', body], ['bubble', say]]) {
+      assert.ok(b.l > 100 && b.r < plan.width - 6 && b.t >= wall, `${what} at ${width}: ${JSON.stringify(b)}`) // right of the sign, under the wall
+      for (const d of plan.desks) apart(b, { l: d.x - 24, r: d.x + 42, t: d.y - 84, b: d.y + 62 }, `${what} and a desk at ${width}`)
+    }
+    apart(body, say, 'body and bubble')
+    assert.ok(bubble.w >= 240 && bubble.h >= 60, JSON.stringify(bubble))
+    if (width >= 900) assert.ok(say.l > plan.rooms.meeting.x + 30, 'the lines from the meeting room stay in sight')
+  }
+})
+
+test('a manager who is switched off leaves by the gate', () => {
+  const plan = layout(model({ manager: {} }), 900)
+  const way = route(plan, plan.spots.manager[0], plan.gate)
+  assert.deepEqual([way[0], way.at(-1)], [plan.spots.manager[0], plan.gate].map(({ x, y }) => ({ x, y })))
+  for (let i = 1; i < way.length; i++) assert.ok(way[i].x === way[i - 1].x || way[i].y === way[i - 1].y)
+  assert.ok(way.some(p => p.y === plan.corridor))
+})
+
+test('what the manager says, in plain words, with the time', () => {
+  const now = 1_800_000_000_000
+  const waits = { kind: 'waits', repo: 'app', who: 'Build it', needs: 'a permission' }
+  const lost = { kind: 'lost', repo: 'app', who: 'qa', task: 'Check the login', since: now - 3 * 60_000 }
+  const silent = { kind: 'silent', repo: 'site', who: 'fixer', task: '', since: now - 12 * 60_000 }
+  assert.equal(factWords(waits, now), 'app: “Build it” waits for a permission from you.')
+  assert.equal(factWords({ ...waits, needs: 'you' }, now), 'app: “Build it” waits for you.')
+  assert.equal(factWords(lost, now), 'app: qa did not finish “Check the login”.')
+  assert.equal(factWords(silent, now), 'site: fixer has been silent for 12 min and may be stuck.')
+  const word = { text: 'app: two agents may be on the same job.', at: now - 4 * 60_000 }
+  assert.deepEqual(saying({ say: 'word', word, facts: [waits] }, now), { text: word.text, when: '4 min ago' })
+  assert.deepEqual(saying({ say: 'word', word: { ...word, at: now - 9000 }, facts: [] }, now).when, 'just now')
+  assert.deepEqual(saying({ say: 'facts', word, facts: [waits, silent, lost, lost] }, now), { text: `${factWords(waits, now)} ${factWords(silent, now)} And 2 more.`, when: 'now' })
+  assert.deepEqual(saying({ say: 'calm', word, facts: [] }, now), { text: 'Nobody waits for you, and no agent is silent or failed.', when: 'now' })
+})
+
+test('under the picture: what Claude said last and what it cost, and never that it is asked when it is switched off', () => {
+  const now = Date.parse('2026-12-26T12:00:00Z')
+  const m = { facts: [], say: 'calm', limit: 60, calls: 0, tokens: 0 }
+  const word = { text: 'All calm.', at: now - 4 * 60_000 }
+  assert.match(asked(m, now).word, /^No word yet: Claude is asked when something new happens/)
+  assert.match(asked({ ...m, calls: 2, tokens: 3300 }, now).cost, /^Today: 2 of 60 questions to Claude \(Haiku\), 3,300 tokens\./)
+  assert.equal(asked({ ...m, word }, now).word, 'Last word, 4 min ago: All calm.')
+  assert.equal(asked({ ...m, word, why: 'Timed out.' }, now).word, 'Claude could not be asked. Timed out.')
+  // A daily limit of 0 switches the questions off: one line says so, and none beside it says the opposite.
+  assert.equal(asked({ ...m, limit: 0 }, now).word, '')
+  assert.equal(asked({ ...m, limit: 0, why: 'Timed out.' }, now).word, '')
+  assert.match(asked({ ...m, limit: 0 }, now).cost, /^Claude is not asked: switched off in the settings\./)
+  assert.equal(asked({ ...m, limit: 0, word }, now).word, 'Last word, 4 min ago: All calm.')
+})
+
+test('someone who walks up shows their back, down their face, and sideways looks where they go', () => {
+  const p = { x: 100, y: 100 }
+  assert.equal(facing(p, { x: 100, y: 20 }), 'up')
+  assert.equal(facing(p, { x: 100, y: 200 }), 'down')
+  assert.equal(facing(p, { x: 20, y: 100 }), 'left')
+  assert.equal(facing(p, { x: 200, y: 100 }), 'right')
+  // From the cafeteria's door to the machine is a slant: up, unless it is nearly level.
+  assert.equal(facing(p, { x: 170, y: 20 }), 'up')
+  assert.equal(facing(p, { x: 200, y: 80 }), 'right')
+  // From a desk to the cafeteria: along the row, up the aisle, along the corridor, up through the door.
+  const plan = layout(model(), 900)
+  const way = route(plan, plan.desks[7], plan.machine)
+  assert.deepEqual(way.slice(1).map((q, i) => facing(way[i], q)), ['left', 'up', 'left', 'up', 'up'])
+})
+
+test('the coffee machine: a place beside it for whoever is next, and a short queue, inside the cafeteria', () => {
+  for (const width of [560, 760, 900, 1000, 1240]) {
+    const plan = layout(model(), width)
+    const { cafe } = plan.rooms
+    const [counter] = [cafe.x + cafe.w - 104]
+    assert.equal(plan.machine.place, 'cafe') // so the way there leads through the door
+    assert.ok(plan.machine.x + 17 <= counter + 12, 'it does not hide the machine')
+    for (let k = 0; k < 4; k++) {
+      const q = inLine(plan, k)
+      assert.ok(q.x >= cafe.x + 20 && q.y > 60 && q.y < plan.spots.cafe[0].y, `${width}: ${JSON.stringify(q)}`)
+    }
+    assert.ok(inLine(plan, 0).x - inLine(plan, 1).x >= 28)
+  }
 })

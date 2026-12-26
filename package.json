@@ -2,7 +2,7 @@
   "name": "claude-usage-meter",
   "displayName": "Claude Usage Meter",
   "description": "Your Claude plan limits (5-hour, weekly and per-model weeks) in the status bar, with a Plan tab for what each Claude Code session spends them on: prompts, steps, agents, tokens and unused plugins. A Robot tab shows every open Claude Code tab at once: which are marked waiting, how full each one is, and uncommitted files per repository. An Office tab draws this repository's agents at work, idle, or talking to each other.",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "publisher": "kapildevv",
   "icon": "media/icon.png",
   "galleryBanner": {
@@ -70,6 +70,20 @@
           "maximum": 100,
           "scope": "application",
           "description": "Office tab: how many times a day, at most, Claude (Haiku) is asked about the gaps after a set of agent jobs is over. One question uses about 6,000 tokens of your plan. 0 switches it off."
+        },
+        "claudeUsageMeter.officeManager": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "Office tab: show the office manager, who watches the tabs and agents of every repository and tells you what needs attention. Who waits for you, who has been silent for 10 minutes and who did not finish is told without using tokens."
+        },
+        "claudeUsageMeter.officeManagerPerDay": {
+          "type": "integer",
+          "default": 60,
+          "minimum": 0,
+          "maximum": 200,
+          "scope": "application",
+          "description": "Office tab: how many times a day, at most, the office manager may ask Claude (Haiku) to judge what matters most and whether two agents are on the same job. At most one question in 5 minutes, over all windows; one uses about 2,000 tokens of your plan. 0 switches the questions off, and the manager still tells what is known without them."
         },
         "claudeUsageMeter.notify.style": {
           "type": "string",

@@ -241,3 +241,47 @@ test('the story of a job, for the huddle alone: what was asked and the last repo
   assert.match(reader.story('c2').said, /^All of it is done/)
   assert.equal(reader.story('unknown'), undefined)
 })
+
+test('every open repository, for the manager: its tabs, who is at work, and who ended without finishing', () => {
+  const other = path.join(temp(), 'other')
+  fs.mkdirSync(path.join(other, '.git'), { recursive: true })
+  const working = (id, ago) => ({ id, type: 'x', label: id, from: NOW - 25 * MIN, at: NOW - ago, lines: [says(NOW - ago, use('t', 'Bash'))] })
+  const quiet = (id, ago, over) => ({ id, type: 'x', label: id, from: NOW - 25 * MIN, at: NOW - ago, ...over })
+  const { home, reader } = computer({
+    extra: [[12, SID.replace(/a/g, 'b'), other, { status: 'waiting', waitingFor: 'permission prompt' }]],
+    head: `${[ended(NOW - 9 * MIN, 'failed', 'failed'), says(NOW - 8 * MIN, use('s', 'TaskStop', { task_id: 'halted' })), ended(NOW - 7 * MIN, 'halted', 'failed'), ended(NOW - 6 * MIN, 'closed', 'killed')].join('\n')}\n`,
+    runs: [
+      working('silent', 12 * MIN),
+      quiet('done', MIN, { finished: true }),
+      quiet('failed', 9 * MIN),
+      quiet('halted', 8 * MIN), // its tab stopped it on purpose
+      quiet('closed', 6 * MIN), // so did somebody
+      quiet('vanished', 7 * MIN), // no tool open, and nothing for longer than any answer takes
+      quiet('stopped', 7 * MIN, { lines: [line({ type: 'user', timestamp: iso(NOW - 7 * MIN), message: { content: [{ type: 'text', text: '[Request interrupted by user]' }] } })] }), // by the owner
+      quiet('yesterday', 24 * 60 * MIN),
+      quiet('long ago', 31 * MIN),
+    ],
+  })
+  const all = reader.everyone()
+  assert.deepEqual(all.map(o => [o.label, o.tabs.map(t => [t.title, t.status, t.waitingFor])]), [['app', [['Build the app', 'busy', '']]], ['other', [['', 'waiting', 'permission prompt']]]])
+  assert.deepEqual(all[0].runs.map(r => [r.id, r.state, r.lost ?? false, NOW - r.wroteAt]), [['failed', 'stopped', true, 9 * MIN], ['silent', 'working', false, 12 * MIN], ['vanished', 'stopped', true, 7 * MIN]])
+  assert.doesNotMatch(JSON.stringify(all), /secret/)
+
+  // An agent whose tab was closed and opened again ended with the old one: the owner did that.
+  const later = new OfficeReader({ home, alive: () => true, now: () => NOW })
+  put(path.join(home, 'sessions', '11.json'), JSON.stringify({ pid: 11, sessionId: SID, cwd: path.join(home, 'work', 'app'), status: 'busy', startedAt: NOW - 1000 }))
+  assert.deepEqual(later.everyone()[0].runs.map(r => r.id), ['failed'])
+})
+
+test('the look at everyone leaves the count of unreadable records alone', () => {
+  const { home, root, sub } = computer({})
+  put(path.join(sub, 'agent-b1.jsonl'), 'a new kind of record\n', NOW)
+  let now = NOW
+  const reader = new OfficeReader({ home, alive: () => true, now: () => now })
+  reader.snapshot({ folders: [root] })
+  for (let i = 0; i < 4; i++) {
+    now += 5000
+    reader.everyone()
+  }
+  assert.equal(reader.snapshot({ folders: [root] }).unreadable, 1)
+})

@@ -1,5 +1,5 @@
-// What a huddle finds: once a set of jobs is over, one short question to Claude about the gaps in it. This is the only
-// part of the Office tab that uses tokens. What keeps it small:
+// What a huddle finds: once a set of jobs is over, one short question to Claude about the gaps in it. This and the office
+// manager (manager.js, which uses the first half of this file) are all in the Office tab that uses tokens. What keeps it small:
 //   - one call for a set, however many windows are open: a file per set, made by whoever comes first, holds the answer
 //   - a fixed amount of text, a small model, at least GAP between two calls and a number a day the user sets
 // The call has no tools, so nothing written in a report can make it act; its answer is shown as plain text.
@@ -92,14 +92,11 @@ function askClaude({ system, input, cwd, places }) {
   })
 }
 
-class Huddle {
-  constructor({ dir = DIR, ask = askClaude, now = Date.now, changed = () => undefined } = {}) {
+/** Questions of one kind. Each has a file, made when it is asked, that later holds the answer: so every window counts the calls of all. */
+class Calls {
+  constructor({ dir, ask = askClaude, now = Date.now, changed = () => undefined }) {
     Object.assign(this, { dir, ask, now, changed })
-    this.known = new Map() // set -> its final record
-  }
-
-  file(set) {
-    return path.join(this.dir, `${`${set.tab}`.replace(/^tab:/, '').replace(/[^\w-]/g, '')}-${Math.round(set.over)}.json`)
+    this.known = new Map() // file -> its final record
   }
 
   read(file) {
@@ -113,19 +110,65 @@ class Huddle {
       if (!at) return undefined
       rec = { at }
     }
-    if (rec.gaps || rec.why) this.known.set(file, rec)
+    if (rec.gaps || rec.said || rec.why) this.known.set(file, rec)
     return rec
   }
 
-  /** Today's calls, in every window. */
+  /** The calls of every window: today's in numbers, and all that are kept, the newest first. */
   today() {
     const day = new Date(this.now()).toDateString()
     const all = []
     try {
       for (const name of fs.readdirSync(this.dir)) if (/^[\w-]+\.json$/.test(name)) all.push(this.read(path.join(this.dir, name)))
     } catch {} // no folder yet: no calls yet
-    const mine = all.filter(r => r && new Date(r.at).toDateString() === day)
-    return { calls: mine.length, tokens: mine.reduce((sum, r) => sum + (r.tokens ?? 0), 0), last: Math.max(0, ...all.filter(Boolean).map(r => r.at)) }
+    const kept = all.filter(Boolean).sort((a, b) => b.at - a.at)
+    const mine = kept.filter(r => new Date(r.at).toDateString() === day)
+    return { calls: mine.length, tokens: mine.reduce((sum, r) => sum + (r.tokens ?? 0), 0), last: kept[0]?.at ?? 0, kept }
+  }
+
+  /** Whether this window may ask: whoever makes the file first does. `false`: another one did. */
+  claim(file, rec) {
+    try {
+      fs.mkdirSync(this.dir, { recursive: true })
+      fs.writeFileSync(file, JSON.stringify(rec), { flag: 'wx' })
+      return true
+    } catch (err) {
+      if (err.code === 'EEXIST') return false
+      throw new Error('The answer cannot be kept on this computer.')
+    }
+  }
+
+  /** Keeps what `answer` gives, or why there is none. */
+  async keep(file, rec, answer) {
+    try {
+      rec = { ...rec, ...(await answer()) }
+    } catch (err) {
+      rec = { ...rec, why: String(err?.message ?? err).slice(0, 200) }
+    }
+    this.known.set(file, rec)
+    try {
+      fs.writeFileSync(file, JSON.stringify(rec))
+      this.tidy()
+    } catch {} // this window still has it
+    this.changed()
+  }
+
+  /** Answers older than a week go. Only files of this shape, only in this folder. */
+  tidy() {
+    for (const name of fs.readdirSync(this.dir)) {
+      const file = path.join(this.dir, name)
+      if (/^[\w-]+-\d+\.json$/.test(name) && this.now() - fs.statSync(file).mtimeMs > KEEP) fs.unlinkSync(file)
+    }
+  }
+}
+
+class Huddle extends Calls {
+  constructor(options) {
+    super({ dir: DIR, ...options })
+  }
+
+  file(set) {
+    return path.join(this.dir, `${`${set.tab}`.replace(/^tab:/, '').replace(/[^\w-]/g, '')}-${Math.round(set.over)}.json`)
   }
 
   /** What the page can say about this set. Asks Claude when it is this set's turn, and calls `changed` with the answer. */
@@ -145,38 +188,16 @@ class Huddle {
     if (calls >= limit) return say('limit')
     if (now - last < GAP) return say('soon')
     try {
-      fs.mkdirSync(this.dir, { recursive: true })
-      fs.writeFileSync(file, JSON.stringify({ at: now }), { flag: 'wx' })
+      if (!this.claim(file, { at: now })) return say('thinking')
     } catch (err) {
-      return err.code === 'EEXIST' ? say('thinking') : say('failed', { why: 'The answer cannot be kept on this computer.' })
+      return say('failed', { why: err.message })
     }
-    this.run(file, now, set, story)
-    return { ...say('thinking'), calls: calls + 1 }
-  }
-
-  async run(file, at, set, story) {
-    let rec
-    try {
+    this.keep(file, { at: now }, async () => {
       const { text, tokensIn, tokensOut } = await this.ask({ system: SYSTEM, input: material(set, story), cwd: this.dir })
-      rec = { at, gaps: gapsOf(text), tokens: tokensIn + tokensOut }
-    } catch (err) {
-      rec = { at, why: String(err?.message ?? err).slice(0, 200) }
-    }
-    this.known.set(file, rec)
-    try {
-      fs.writeFileSync(file, JSON.stringify(rec))
-      this.tidy()
-    } catch {} // this window still has it
-    this.changed()
-  }
-
-  /** Answers older than a week go. Only files of this shape, only in this folder. */
-  tidy() {
-    for (const name of fs.readdirSync(this.dir)) {
-      const file = path.join(this.dir, name)
-      if (/^[\w-]+-\d+\.json$/.test(name) && this.now() - fs.statSync(file).mtimeMs > KEEP) fs.unlinkSync(file)
-    }
+      return { gaps: gapsOf(text), tokens: tokensIn + tokensOut }
+    })
+    return { ...say('thinking'), calls: calls + 1 }
   }
 }
 
-module.exports = { FRESH, GAP, Huddle, MATERIAL, askClaude, environment, findClaude, gapsOf, material }
+module.exports = { Calls, FRESH, GAP, Huddle, MATERIAL, PATIENCE, askClaude, environment, findClaude, gapsOf, material }

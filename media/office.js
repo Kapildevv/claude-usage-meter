@@ -17,6 +17,8 @@
   const HR = 132 // HR's room, in the corner at the bottom right; narrower where the desks are close together
   const HR_WALL = 24
   const GATE_X = 36
+  const COUNTER = 104 // from the cafeteria's right wall to the left end of its counter, where the machine stands
+  const MANAGER = 46 // what the corridor gains in height for the manager and the speech bubble
 
   /**
    * Chairs on both sides of one long table, and back rows in front of it for a big team. In the order they fill:
@@ -73,7 +75,7 @@
     const rows = Math.max(2, across < cols ? 2 : Math.ceil((model.desks + 1) / cols))
     const cell = Math.min(200, area / cols)
     const from = LEFT + (area - cell * cols) / 2
-    const corridor = high + CORRIDOR
+    const corridor = high + CORRIDOR + (model.manager ? MANAGER : 0)
     const desks = Array.from({ length: model.desks }, (_, i) => ({
       place: 'desk',
       x: Math.round(from + cell * ((i % across) + 0.5)),
@@ -89,13 +91,30 @@
     rooms.work = { x: 0, y: high, w: width, h: height - high }
     rooms.hr = { x: hrX, y: last - 76, w: width - hrX, h: height - last + 76 }
     spots.payroll = [{ place: 'payroll', x: Math.round((hrX + 3 + width - 6) / 2), y: last + 24, row: last, aisle, room: 104 }]
-    return { width, height, rooms, spots, desks, table, corridor, bottom, gate: { place: 'gate', x: GATE_X, y: bottom }, outside: { place: 'gate', x: GATE_X, y: height + 70 } }
+    // The manager stands at the end of the corridor, under the wall; the bubble reaches back as far as the meeting room's lines.
+    if (model.manager) {
+      const x = width - 36
+      const w = clamp(x - 34 - rooms.meeting.x - 40, 240, 460)
+      spots.manager = [{ place: 'manager', x, y: high + 86, room: 60, bubble: { x: x - 34 - w, y: high + 26, w, h: 68 } }]
+    }
+    const machine = { place: 'cafe', x: rooms.cafe.x + rooms.cafe.w - COUNTER - 8, y: 78, room: 40 }
+    return { width, height, rooms, spots, desks, table, machine, corridor, bottom, gate: { place: 'gate', x: GATE_X, y: bottom }, outside: { place: 'gate', x: GATE_X, y: height + 70 } }
   }
 
   function spotOf(plan, f) {
     if (f.place === 'desk') return plan.desks[f.desk % plan.desks.length]
     const seats = plan.spots[f.place]
     return seats[(f.seat ?? 0) % seats.length]
+  }
+
+  /** Where the k-th in line for a coffee stands; the first one beside the machine. */
+  const inLine = (plan, k) => ({ ...plan.machine, x: Math.max(plan.rooms.cafe.x + 22, plan.machine.x - 30 * k) })
+
+  /** Which way someone looks who walks from p to q. */
+  function facing(p, q) {
+    const [dx, dy] = [q.x - p.x, q.y - p.y]
+    if (Math.abs(dy) * 2 >= Math.abs(dx)) return dy < 0 ? 'up' : 'down'
+    return dx < 0 ? 'left' : 'right'
   }
 
   /** The way from one spot to another: round the table, out of the door, along the corridor, down the aisle beside the desk. */
@@ -105,6 +124,7 @@
     const out = s => {
       if (below(s)) return [{ x: s.aisle, y: s.y }, { x: s.aisle, y: low ? plan.bottom : plan.corridor }]
       if (s.place === 'gate') return low ? [] : [{ x: s.x, y: plan.corridor }]
+      if (s.place === 'manager') return [{ x: s.x, y: plan.corridor }]
       const room = plan.rooms[s.place]
       const { door } = room
       const hall = room.h - 8
@@ -186,7 +206,31 @@
     return `${Math.floor(min / 1440)} days`
   }
 
-  if (typeof module !== 'undefined') module.exports = { doing, floorKey, layout, line, move, route, span, spotOf, wire }
+  /** One thing the manager knows without asking Claude. */
+  function factWords({ kind, repo, who, needs, task, since }, now) {
+    if (kind === 'waits') return `${repo}: “${who}” waits for ${needs === 'you' ? 'you' : `${needs} from you`}.`
+    if (kind === 'lost') return `${repo}: ${who} did not finish ${task ? `“${task}”` : 'its job'}.`
+    return `${repo}: ${who} has been silent for ${span(now - since)} and may be stuck.`
+  }
+
+  /** What stands in the manager's bubble: what is so now, or the last word while it still holds. */
+  function saying({ say, word, facts }, now) {
+    if (say === 'word') return { text: word.text, when: now - word.at < 60_000 ? 'just now' : `${span(now - word.at)} ago` }
+    if (!facts.length) return { text: 'Nobody waits for you, and no agent is silent or failed.', when: 'now' }
+    return { text: [...facts.slice(0, 2).map(f => factWords(f, now)), ...(facts.length > 2 ? [`And ${facts.length - 2} more.`] : [])].join(' '), when: 'now' }
+  }
+
+  /** The two lines about Claude under the picture: its last word, and what it cost. A limit of 0 means it is not asked. */
+  function asked(m, now) {
+    const last = m.word ? `Last word, ${saying({ ...m, say: 'word' }, now).when}: ${m.word.text}` : ''
+    if (!m.limit) return { word: last, cost: 'Claude is not asked: switched off in the settings. The manager tells what is known without it.' }
+    return {
+      word: m.why ? `Claude could not be asked. ${m.why}` : last || 'No word yet: Claude is asked when something new happens while this tab is open.',
+      cost: `Today: ${m.calls} of ${m.limit} questions to Claude (Haiku), ${m.tokens.toLocaleString('en-US')} tokens. It is told names, job titles and times, not the work itself, so it can be wrong.`,
+    }
+  }
+
+  if (typeof module !== 'undefined') module.exports = { asked, doing, facing, factWords, floorKey, inLine, layout, line, move, route, saying, span, spotOf, wire }
   if (typeof document === 'undefined') return
 
   // ---- drawing -----------------------------------------------------------
@@ -194,6 +238,7 @@
   const vscode = acquireVsCodeApi()
   const SPEED = 230 // pixels a second
   const JOY = 2000 // the owner: two seconds
+  const BREW = 2600 // a cup of coffee at the machine
   const STATES = { working: 'working', idle: 'idle', waiting: 'waiting for you' }
   const still = matchMedia('(prefers-reduced-motion: reduce)')
   const $ = id => document.getElementById(id)
@@ -226,6 +271,7 @@
       svg('linearGradient', { id: 'o-front', x1: 0, y1: 0, x2: 0, y2: 1 }, stop(0, K, 0.12), stop(1, K, 0.42)),
       svg('linearGradient', { id: 'o-wall', x1: 0, y1: 0, x2: 0, y2: 1 }, stop(0, W, 0.2), stop(0.5, W, 0), stop(1, K, 0.24)),
       svg('linearGradient', { id: 'o-side', x1: 0, y1: 0, x2: 1, y2: 0 }, stop(0, W, 0.24), stop(1, K, 0.28)),
+      svg('linearGradient', { id: 'o-metal', x1: 0, y1: 0, x2: 1, y2: 1 }, stop(0, W, 0.75), stop(0.38, W, 0.12), stop(0.55, W, 0.3), stop(1, K, 0.2)),
       svg('linearGradient', { id: 'o-cast', x1: 0, y1: 0, x2: 0, y2: 1 }, stop(0, K, 0.3), stop(1, K, 0)),
       svg('linearGradient', { id: 'o-light', x1: 0, y1: 0, x2: 0.6, y2: 1 }, stop(0, W, 0.1), stop(0.5, W, 0), stop(1, K, 0.1)),
       svg('linearGradient', { id: 'o-glass', x1: 0, y1: 0, x2: 1, y2: 1 }, stop(0, '#d9f0ff', 0.95), stop(0.5, '#9ccbee', 0.9), stop(1, '#6f9fcb', 0.95)),
@@ -281,13 +327,15 @@
       svg('ellipse', { cx: 24, cy: 58.5, rx: 17, ry: 3.5, fill: 'url(#o-drop)' }),
       leg('l', 16),
       leg('r', 24.8),
-      arm('r', 34.2, f.kind === 'hr' ? svg('g', { class: 'cash' }, ...note(30, 42)) : svg('g', { class: 'handy' }, svg('rect', { x: 34.6, y: 41, width: 6, height: 9.5, rx: 1.3, fill: '#12161d' }), svg('rect', { x: 35.5, y: 42.2, width: 4.2, height: 6.6, rx: 0.5, fill: '#7fb4e6' }))),
+      arm('r', 34.2, f.kind === 'hr' ? svg('g', { class: 'cash' }, ...note(30, 42)) : f.kind === 'manager' ? svg('g', { class: 'clipboard' },
+        svg('rect', { x: 29.5, y: 38, width: 12.5, height: 16, rx: 1.2, fill: '#8a5a33' }), svg('rect', { x: 30.8, y: 40, width: 9.9, height: 12.8, fill: '#f6f7f9' }), svg('rect', { x: 33.3, y: 36.9, width: 5, height: 2.4, rx: 0.8, fill: '#c3c8cf' }),
+        svg('path', { d: 'M32.4 43h6.6m-6.6 2.6h6.6m-6.6 2.6h4.4', stroke: '#8b97a8', 'stroke-width': 0.9 })) : svg('g', { class: 'handy' }, svg('rect', { x: 34.6, y: 41, width: 6, height: 9.5, rx: 1.3, fill: '#12161d' }), svg('rect', { x: 35.5, y: 42.2, width: 4.2, height: 6.6, rx: 0.5, fill: '#7fb4e6' }))),
       arm('l', 7),
       ...lit('o-body', 'path', { d: 'M12.5 31.5q0-7.5 7.5-7.5h8q7.5 0 7.5 7.5v10q0 4-4 4h-15q-4 0-4-4z' }, shirt),
       svg('rect', { x: 21, y: 20, width: 6, height: 6.5, rx: 2.5, ...skin }),
       svg('path', { d: 'M21 23.5q3 3 6 0v1.5q-3 2.5-6 0z', fill: K, 'fill-opacity': 0.22 }),
       svg('path', { class: 'collar', d: 'M20.2 24l3.8 4.5-4 1.8-2.2-5.4zM27.8 24l-3.8 4.5 4 1.8 2.2-5.4z' }),
-      f.kind === 'tab' || f.kind === 'hr' ? svg('path', { class: 'tie', d: 'M22.7 28h2.6l-.7 2.4 1.8 9-2.4 3-2.4-3 1.8-9z' }) : svg('path', { class: 'badge', d: 'M27.5 33h5v4h-5z' }),
+      f.kind === 'tab' || f.kind === 'hr' || f.kind === 'manager' ? svg('path', { class: 'tie', d: 'M22.7 28h2.6l-.7 2.4 1.8 9-2.4 3-2.4-3 1.8-9z' }) : svg('path', { class: 'badge', d: 'M27.5 33h5v4h-5z' }),
       svg('circle', { cx: 13.6, cy: 15, r: 2.2, ...skin }),
       svg('circle', { cx: 34.4, cy: 15, r: 2.2, ...skin }),
       ...lit('o-ball', 'circle', { cx: 24, cy: 14, r: 10.5 }, skin),
@@ -313,9 +361,9 @@
           ...lit('o-body', 'rect', { x: 7.5, y: 32, width: 5.8, height: 13, rx: 2.9 }, { ...shirt, class: 'sleeve' }),
           ...lit('o-ball', 'circle', { cx: 10.4, cy: 46, r: 2.9 }, skin)),
         ...lit('o-body', 'rect', { x: 7.1, y: 25, width: 6.6, height: 12, rx: 3.3 }, { ...shirt, class: 'sleeve' }))),
-      // Seen from behind, on the near side of the meeting table.
-      svg('g', { class: 'nape' }, svg('path', { d: 'M12.5 31.5q0-7.5 7.5-7.5h8q7.5 0 7.5 7.5v8h-23z', ...shirt }), svg('rect', { x: 20.5, y: 20, width: 7, height: 6, rx: 2.5, ...skin }),
-        ...lit('o-ball', 'path', { d: 'M13.1 14a10.9 10.9 0 0 1 21.8 0c0 5-1.8 8.5-4.3 9.5h-13.2c-2.5-1-4.3-4.5-4.3-9.5z' }, { fill: hair }), ...backrest(24, 27)))
+      // Seen from behind: walking up, at the coffee machine, and in a chair on the near side of the meeting table.
+      svg('g', { class: 'nape' }, ...lit('o-body', 'path', { d: 'M12.5 31.5q0-7.5 7.5-7.5h8q7.5 0 7.5 7.5v10q0 4-4 4h-15q-4 0-4-4z' }, shirt), svg('path', { d: 'M24 27v17', stroke: K, 'stroke-opacity': 0.12 }), svg('rect', { x: 20.5, y: 20, width: 7, height: 6, rx: 2.5, ...skin }),
+        ...lit('o-ball', 'path', { d: 'M13.1 14a10.9 10.9 0 0 1 21.8 0c0 5-1.8 8.5-4.3 9.5h-13.2c-2.5-1-4.3-4.5-4.3-9.5z' }, { fill: hair }), svg('g', { class: 'back-of-chair' }, ...backrest(24, 27))))
   }
   const cloud = () =>
     svg('svg', { class: 'cloud', viewBox: '0 0 48 38', width: 48, height: 38, 'aria-hidden': 'true' },
@@ -373,14 +421,15 @@
     }
 
     // The coffee counter: a block with its machine, cups and jug.
-    const cx = cafe.x + cafe.w - 104
+    const cx = cafe.x + cafe.w - COUNTER
     put(svg('ellipse', { cx: cx + 46, cy: 61, rx: 52, ry: 5, fill: 'url(#o-drop)' }),
       lit('o-front', 'rect', { x: cx, y: 38, width: 92, height: 22, rx: 1.5 }, { class: 'wood' }),
       svg('path', { d: `M${cx + 31} 41v16M${cx + 62} 41v16`, stroke: K, 'stroke-opacity': 0.35 }),
       lit('o-top', 'path', { d: `M${cx + 3} 31h86l5 8h-96z` }, { class: 'stone' }),
       lit('o-side', 'rect', { x: cx + 12, y: 11, width: 26, height: 24, rx: 2.5 }, { class: 'steel' }),
-      svg('rect', { x: cx + 16, y: 22, width: 18, height: 11, rx: 1, fill: '#15181d' }), svg('path', { d: `M${cx + 22} 27h6l-.8 6h-4.4z`, fill: '#8a5a33' }),
-      svg('circle', { cx: cx + 18, cy: 16, r: 1.5, fill: '#e2574c' }), svg('path', { d: `M${cx + 23} 16h11`, stroke: '#dfe6ee', 'stroke-width': 1.5 }))
+      svg('rect', { x: cx + 16, y: 22, width: 18, height: 11, rx: 1, fill: '#15181d' }), svg('path', { class: 'jug', d: `M${cx + 22} 27h6l-.8 6h-4.4z`, fill: '#8a5a33' }),
+      svg('g', { class: 'pour' }, svg('path', { class: 'stream', d: `M${cx + 25} 22v7`, stroke: '#8a5a33', 'stroke-width': 1.8 }), svg('path', { d: `M${cx + 21.5} 27.5h7v3.6a2 2 0 0 1-2 2h-3a2 2 0 0 1-2-2z`, fill: '#f4f6f9' }), svg('path', { class: 'steam', d: `M${cx + 20} 21q-2-3 0-6t0-6M${cx + 30} 21q-2-3 0-6t0-6` })),
+      svg('circle', { class: 'ready', cx: cx + 18, cy: 16, r: 1.5 }), svg('path', { d: `M${cx + 23} 16h11`, stroke: '#dfe6ee', 'stroke-width': 1.5 }))
     for (const x of [48, 58, 68]) put(lit('o-side', 'path', { d: `M${cx + x} 27h7v5a2 2 0 0 1-2 2h-3a2 2 0 0 1-2-2z` }, { fill: '#f4f6f9' }))
 
     plan.spots.cafe.forEach((s, i) => {
@@ -449,7 +498,10 @@
     put(lit('o-top', 'rect', { x: gate.x - 20, y: height - 19, width: 40, height: 12, rx: 2 }, { class: 'mat' }),
       svg('path', { d: `M${gate.x + 27} ${height - 4}l-13-15v-44l13 9z`, fill: 'url(#o-glass)', 'fill-opacity': 0.75 }), svg('path', { class: 'doorframe', d: `M${gate.x + 27} ${height - 4}l-13-15v-44l13 9z` }))
     text('sign', gate.x + 40, height - 26, 'Gate')
-    put(plant(width - 26, plan.corridor + 4))
+    if (plan.spots.manager) {
+      const [{ x, y }] = plan.spots.manager
+      put(svg('ellipse', { cx: x, cy: y - 1, rx: 27, ry: 7, class: 'rug' }), svg('ellipse', { cx: x, cy: y - 1, rx: 23, ry: 5.5, class: 'rug line' }))
+    } else put(plant(width - 26, plan.corridor + 4))
     if (model.hidden > 0) text('more', cafe.x + cafe.w - 46, cafe.h - 10, `and ${model.hidden} more, idle`, 'end')
     return svg('svg', { class: 'floor', width, height, 'aria-hidden': 'true' }, ...parts)
   }
@@ -468,13 +520,16 @@
     const node = el('div', { class: `desk ${cls}` },
       svg('svg', { viewBox: '0 0 96 54', width: 96, height: 54, 'aria-hidden': 'true' },
         svg('ellipse', { cx: 48, cy: 49.5, rx: 47, ry: 4, fill: 'url(#o-drop)' }),
-        svg('path', { class: 'pole', d: 'M48 19v6' }),
         ...lit('o-front', 'rect', { x: 5, y: 34, width: 86, height: 15, rx: 1 }, { class: 'wood' }),
         ...lit('o-top', 'path', { d: 'M9 22h78l7 9H2z' }, { class: 'wood' }),
         svg('path', { class: 'edge', d: 'M2 31h92v3.5H2z' }),
-        svg('ellipse', { class: 'pole-fill', cx: 48, cy: 26, rx: 9, ry: 2 }),
-        ...lit('o-body', 'rect', { x: 30, y: 0, width: 36, height: 22, rx: 3 }, { class: 'screen' }),
-        svg('rect', { x: 32, y: 2, width: 32, height: 18, rx: 1.5, fill: 'none', stroke: W, 'stroke-opacity': 0.14 }),
+        // The back of the screen: one piece of silver metal on a foot of the same, the light where a maker's mark would be.
+        svg('ellipse', { cx: 48, cy: 27.6, rx: 11, ry: 2.2, fill: K, 'fill-opacity': 0.25 }),
+        ...lit('o-top', 'path', { d: 'M39.5 26.2q0-1.2 1.4-1.2h14.2q1.4 0 1.4 1.2v.9h-17z' }, { class: 'silver low' }),
+        ...lit('o-front', 'path', { d: 'M43.6 17h8.8l.8 8.6h-10.4z' }, { class: 'silver low' }),
+        ...lit('o-metal', 'rect', { x: 29.5, y: 0, width: 37, height: 22, rx: 2.4 }, { class: 'silver' }),
+        svg('rect', { class: 'rim', x: 29.8, y: 0.3, width: 36.4, height: 21.4, rx: 2.2 }),
+        svg('path', { d: 'M32 1.1h32', stroke: W, 'stroke-opacity': 0.75, 'stroke-width': 0.8, 'stroke-linecap': 'round' }),
         svg('circle', { class: 'lamp', cx: 48, cy: 11, r: 2.8 }),
         ...things(),
         handset()),
@@ -498,6 +553,46 @@
     p.node.style.zIndex = Math.round(spot.y)
   }
 
+  /** Up: their back. Sideways: the face turned that way. Without a way they face us. */
+  const turn = (p, way) => (way ? (p.node.dataset.way = way) : delete p.node.dataset.way)
+
+  // Who is at the coffee machine or on the way there, in the order they set out.
+  const queue = []
+  const serve = (p, cup) => p.node.classList.toggle('served', cup)
+  function fetchCoffee(p, from) {
+    p.at = queue.push(p) - 1
+    walk(p, route(plan, from, inLine(plan, p.at)), () => nextInLine(p))
+  }
+  /** Someone stands in line: they move up, or have their coffee made and take it to their place. */
+  function nextInLine(p) {
+    p.node.classList.add('queueing')
+    turn(p, 'up')
+    const [from, i] = [p.at, queue.indexOf(p)]
+    if (from !== i) {
+      p.at = i
+      return walk(p, [inLine(plan, from), inLine(plan, i)], () => nextInLine(p))
+    }
+    if (i || p.brew) return
+    p.node.classList.add('brewing')
+    $('stage').classList.add('pouring')
+    p.brew = setTimeout(() => {
+      leaveLine(p)
+      serve(p, true)
+      walk(p, [inLine(plan, 0), p.spot])
+    }, BREW)
+  }
+  function leaveLine(p) {
+    const i = queue.indexOf(p)
+    if (i < 0) return
+    queue.splice(i, 1)
+    clearTimeout(p.brew)
+    if (p.brew) $('stage').classList.remove('pouring')
+    p.brew = undefined
+    p.node.classList.remove('queueing', 'brewing')
+    turn(p)
+    for (const q of queue) if (q.node.classList.contains('queueing') && !q.walk) nextInLine(q)
+  }
+
   function walk(p, points, done) {
     const from = p.walk ? new DOMMatrixReadOnly(getComputedStyle(p.node).transform) : undefined
     p.walk?.cancel()
@@ -514,9 +609,16 @@
     p.node.style.zIndex = 4000
     const run = p.node.animate(points.map((q, i) => ({ transform: `translate(${q.x}px, ${q.y}px)`, offset: far[i] / all })), { duration: clamp((all / SPEED) * 1000, 400, 4500) })
     p.walk = run
+    const corner = i => {
+      if (p.walk !== run) return
+      turn(p, facing(points[i - 1], points[i]))
+      if (i + 1 < points.length) setTimeout(corner, (far[i] / all) * run.effect.getTiming().duration - (run.currentTime ?? 0), i + 1)
+    }
+    corner(1)
     run.onfinish = () => {
       if (p.walk !== run) return
       p.walk = undefined
+      turn(p)
       p.node.classList.remove('walking')
       p.node.style.zIndex = Math.round(end.y)
       if (done) return done()
@@ -547,12 +649,15 @@
 
   function leave(key, p) {
     people.delete(key)
+    leaveLine(p)
+    serve(p, false)
     p.node.classList.remove('talking')
     walk(p, [...route(plan, p.spot, plan.gate), plan.outside], () => p.node.remove())
   }
 
   function tip(f, now) {
     if (f.kind === 'hr') return 'HR: calls every agent after a finished job and pays it. For show: not one of the agents.'
+    if (f.kind === 'manager') return `Office manager: watches the tabs and agents of every repository and tells you what needs attention. Gives no orders, and is in no count.\n${saying(model.manager, now).text}`
     if (f.paid) return `${f.name}, called by HR and paid for: ${f.task}`
     if (f.back) return `${f.name}, looking back with the team on the jobs that are over\n${f.task ?? ''}`.trim()
     if (f.kind === 'tab') return [`${f.name}: ${f.tabs.length === 1 ? 'the Claude Code tab' : `all ${f.tabs.length} Claude Code tabs`} of this repository`, ...f.tabs.map(t => `${t.task || 'a tab'}: ${t.waits && t.waits !== 'you' ? `waiting for ${t.waits} from you` : STATES[t.state]}`)].join('\n')
@@ -625,17 +730,25 @@
         p.node.style.setProperty('--late', `${-(hash(f.key) % 80) / 10}s`) // nobody drinks in step with the next one
         people.set(f.key, p)
         stage.append(p.node)
+        serve(p, f.place === 'cafe')
         if (first || f.kind === 'staff') put(p, spot)
         else walk(p, [plan.outside, ...route(plan, plan.gate, spot)])
       } else {
         const how = move(p.f, f, { resized, redrawn })
         // Its old spot is looked up again: the floor may have been redrawn around it.
-        if (how === 'walk') walk(p, route(plan, spotOf(plan, p.f), spot))
+        const from = queue.includes(p) ? inLine(plan, p.at) : spotOf(plan, p.f)
+        if (how !== 'stay') {
+          leaveLine(p)
+          serve(p, f.place === 'cafe' && (how === 'put' || p.f.place === 'cafe' || still.matches))
+        }
+        if (how === 'walk' && f.place === 'cafe' && p.f.place !== 'cafe' && !still.matches) fetchCoffee(p, from)
+        else if (how === 'walk') walk(p, route(plan, from, spot))
         else if (how === 'put' && p.walk && !resized) walk(p, [p.spot, spot])
         else if (how === 'put') {
           p.walk?.cancel()
           p.walk = undefined
           p.node.classList.remove('walking')
+          turn(p)
           put(p, spot)
         }
       }
@@ -663,6 +776,28 @@
     words()
   }
 
+  /** The manager: the bubble in the picture, and below it all it knows, its last word and what that cost. */
+  function boss() {
+    const m = model.manager
+    let bubble = document.querySelector('.say')
+    $('manager').hidden = !m
+    if (!m) return bubble?.remove()
+    const { bubble: box } = plan.spots.manager[0]
+    bubble ??= $('stage').appendChild(el('div', { class: 'say', 'aria-hidden': 'true' }, el('span', { class: 'words' }), el('span', { class: 'when' })))
+    const now = Date.now()
+    const { text, when } = saying(m, now)
+    Object.assign(bubble.style, { left: `${box.x}px`, top: `${box.y}px`, width: `${box.w}px`, maxHeight: `${box.h}px` })
+    bubble.classList.toggle('urgent', m.facts.length > 0)
+    bubble.querySelector('.words').textContent = text
+    bubble.querySelector('.when').textContent = m.calling ? 'asking Claude…' : when
+    bubble.title = text
+    $('facts').replaceChildren(...m.facts.map(f => el('li', {}, factWords(f, now))))
+    const { word, cost } = asked(m, now)
+    $('word').textContent = word
+    $('word').hidden = !word
+    $('cost').textContent = cost
+  }
+
   /** Everything the picture says, in words: the counts, and who is doing what. */
   function words() {
     const { counts, repos, repo } = model
@@ -681,6 +816,7 @@
     $('note').textContent = model.note ?? ''
     $('note').hidden = !model.note
     $('stage').setAttribute('aria-label', `Office of ${repo?.label ?? 'no repository'}: ${counts.working} agents working, ${counts.idle} idle, ${counts.waiting} tabs waiting for you. The table below lists who is at work.`)
+    boss()
     review()
     const rows = [...model.working].sort((a, b) => a.startedAt - b.startedAt)
     $('jobs').hidden = !rows.length
@@ -706,7 +842,12 @@
   addEventListener('message', ({ data }) => {
     if (data?.type === 'office') {
       if (model && model.repo?.key !== data.model.repo?.key) {
-        for (const p of people.values()) p.node.remove()
+        for (const p of people.values()) {
+          clearTimeout(p.brew)
+          p.node.remove()
+        }
+        queue.length = 0
+        $('stage').classList.remove('pouring')
         people.clear()
         plan = shape = undefined
       }

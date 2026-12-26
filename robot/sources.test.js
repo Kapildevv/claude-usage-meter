@@ -198,5 +198,23 @@ test('the short calls this extension makes itself are not tabs', () => {
   const rec = (pid, cwd) => fs.writeFileSync(path.join(dir, 'sessions', `${pid}.json`), JSON.stringify({ pid, sessionId: `00000000-0000-4000-8000-0000000000${pid}`, cwd, status: 'busy', startedAt: 1 }))
   rec(11, path.join(dir, 'work'))
   rec(12, path.join(dir, 'usage-meter', 'huddles'))
+  rec(13, path.join(dir, 'usage-meter', 'manager'))
   assert.deepEqual(readSessions(dir, () => true).map(s => s.cwd), [path.join(dir, 'work')])
+})
+
+test('a session file caught while it is being written keeps its last good reading; a deleted one is gone', () => {
+  const dir = home()
+  session(dir, 21, { status: 'busy' })
+  const file = path.join(dir, 'sessions', '21.json')
+  assert.equal(readSessions(dir, () => true)[0].status, 'busy')
+  for (const half of ['', '{"pid":21,"sess']) {
+    fs.writeFileSync(file, half)
+    assert.deepEqual(readSessions(dir, () => true).map(s => s.status), ['busy'])
+  }
+  session(dir, 21, { status: 'waiting' })
+  assert.equal(readSessions(dir, () => true)[0].status, 'waiting')
+  fs.unlinkSync(file)
+  assert.deepEqual(readSessions(dir, () => true), [])
+  fs.writeFileSync(file, '') // a new file of that name knows nothing of the old one
+  assert.deepEqual(readSessions(dir, () => true), [])
 })

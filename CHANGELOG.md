@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.10.0
+
+- **Office tab: the office manager.** A figure at the end of the corridor watches the tabs and agents of every repository and tells you in a
+  speech bubble what needs attention. A tab that waits for you, an agent that did not finish and one that has been silent for 10 minutes are told
+  at once and without tokens. When something new happens, Claude (Haiku) is asked what matters most and whether two agents are on the same job:
+  about 2,000 tokens, at most once in 5 minutes and 60 times a day over all windows, and only while the tab is visible.
+  `claudeUsageMeter.officeManagerPerDay` changes the number, `claudeUsageMeter.officeManager` switches the manager off. It gives no orders.
+- **Office tab: instant.** It looks as soon as Claude Code writes something, at most four times a second, instead of every 2 seconds.
+- **Office tab: people turn.** Whoever walks up shows their back, whoever walks sideways looks where they go, and standing they face you.
+- **Office tab: coffee comes from the machine.** Whoever goes for one walks up to it, waits in line, has a cup made and takes it to their place.
+- **Office tab: silver screens** on the desks. The light on the back is green while the agent works.
+- **Fixed:** a session file caught while Claude Code was writing it made its tab vanish for a moment.
+
 ## 0.9.1
 
 - **Office tab: one CEO, however many tabs are open.** It stands for all of them: a raised hand and an amber "!" while any tab waits for you, a green dot while any works.

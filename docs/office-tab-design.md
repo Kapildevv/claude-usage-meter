@@ -3,8 +3,8 @@
 **Why.** See at a glance which agents of a repository are working, which are idle and which tab needs you,
 drawn as an office you can watch. The owner sketched the floor plan and left the rest open.
 
-**Goals.** Live, works in VS Code and Antigravity IDE. Drawing it uses no tokens (files only, no hook). One exception since 0.9.0, asked for by the
-owner ("add judgement to it, but controlled token usage", 26 Dec 2026): one short question to Claude after a set of jobs.
+**Goals.** Live, works in VS Code and Antigravity IDE. Drawing it uses no tokens (files only, no hook). Two exceptions, asked for by the
+owner on 26 Dec 2026: one short question to Claude after a set of jobs (0.9.0, "add judgement to it, but controlled token usage"), and the manager's (0.10.0, below).
 **Not goals.** Controlling agents, showing prompts or message text, agents of other tools (Gemini, Codex).
 **Would make it a failure.** A figure shown working when its agent is dead, or idle during a long command.
 
@@ -17,7 +17,8 @@ owner ("add judgement to it, but controlled token usage", 26 Dec 2026): one shor
 | Place | Who |
 |---|---|
 | CEO office | one CEO for all open Claude tabs of the repository (owner, 26 Dec 2026: "I do not want more than one ceo at a time even if more than 1 tab is open"); raised hand and amber "!" when any of them waits for you, green dot when any works. The tabs are in its tooltip, those that wait also at the top of the page |
-| Cafeteria | up to four idle agents at a time, one going and one coming back each minute; for show, no data behind it |
+| Cafeteria | up to four idle agents at a time, one going and one coming back each minute; for show, no data behind it. Whoever goes walks to the machine, waits in line, has a cup made (2.6 s) and takes it to their place (owner, 26 Dec 2026) |
+| Corridor | the office manager at its right end, with a speech bubble; in no count |
 | Meeting room | huddles only. The biggest room, a chair for everyone (owner, 26 Dec 2026); it grows for helpers and never shrinks, or everything below would jump. A huddle is: two or more jobs of one tab given within 2 s of each other, two or more reports within 2 s, or the look back on a set of jobs. The CEO joins, unless the tab that gave the jobs waits for the user |
 | HR | a small room in the corner at the bottom right, against two walls, in the place of the last desk (owner, 26 Dec 2026: "no one has to walk out for salary"; "attach it to a wall, so that there is more space for other agents"). After its report, or after the look back, an agent is called by HR for 7 s, is paid and shows two seconds of joy, once per finished job; only those being paid are happy. HR has four on the line at once; the others wait at their desk; a failed or stopped one is not paid. For show: HR is no agent and in no count |
 | Work stations | the repository's own agents (`.claude/agents/**/*.md`) at their own desks, working or idle; helpers take the lowest free one |
@@ -46,6 +47,17 @@ together. Measured on two real sets: 5,300 and 5,600 tokens, 3 s, the gaps right
 - at most `officeHuddlesPerDay` a day (default 20; the user's own setting, a repository cannot raise it), 5 minutes between two calls
 - only for a set that ended less than 15 minutes ago, only while the tab is visible; a failed call is counted and not repeated
 - `robot/sources.js` leaves sessions in that folder out, or the call would count as an open tab
+
+**The manager** (`office/manager.js`, 0.10.0). It looks at all repositories with an open tab, at most once a second. Told without tokens: a tab waits, an
+agent did not finish (its tab recorded a failure, or it vanished; not one that its tab or the owner stopped, or that ended with its tab), an agent
+silent for 10 minutes. Claude is asked when there is something new: one of these, or an agent at work beside another in the same repository. News is a matter
+of names, never of ages; what was so when the tab was opened is no news; it has to stand still for 5 s. The rules are the text of
+`~/.claude/agents/office-manager.md` (a test holds the copy in `docs/` to it), the material is `office/office-state.js`. One real call, 26 Dec 2026: 1,649 tokens, 3.7 s.
+
+**Instant** (`office/watch.js`). A change in `~/.claude/sessions` or `projects` starts a look after 40 ms, at most four a second, and always one after the last change.
+Measured on 5 open tabs: 13 to 27 ms for a look, 14 ms for the manager's at everyone. The look every 2 s stays for what a watcher misses.
+
+**Walking.** Up: the back. Sideways: the face turned that way. Down and standing: the front. The turn is a timer at each corner of the way, so it can come a few frames late.
 
 ## Working or not
 Measured with this rule on 1,087 agent records on 26 Dec 2026: 81 had no `finished` mark; it found 6 at work and 75 dead.

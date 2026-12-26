@@ -25,20 +25,17 @@ Read first: `docs/office-tab-design.md`, `office/sources.js`, `office/model.js`,
 - The owner, 26 Dec 2026: no Gemini, Claude Code only, in VS Code and Antigravity IDE. No full 3D: a finer picture.
 
 ## How to check
-- `node --test format.test.js office/*.test.js plan/*.test.js robot/*.test.js` (all pass at 0.9.1)
-- `node tools/office-look.js <this folder> <empty folder> [calls|back|coffee|huddle|real]`: pictures, and a check of who walks, talks and is happy. Run the five
-  scenes side by side (under a minute). On the graphics card (`GPU=1`) it is no faster, and four at once hung. The unit tests cannot see a page error. A motion check needs the
+- `node --test format.test.js office/*.test.js plan/*.test.js robot/*.test.js` (all pass at 0.10.0)
+- `node tools/office-look.js <this folder> <empty folder> [calls|back|coffee|huddle|manager|real]`: pictures, and a check of who walks, talks, drinks and is happy. Six scenes, each with an
+  empty folder of its own: three at a time side by side (20 s each). All six at once made `calls` fail, which measures two seconds. On the graphics card (`GPU=1`) it is no faster, and four at once hung. The unit tests cannot see a page error. A motion check needs the
   moment in the middle: an end-state check passed while figures jumped.
 - `node tools/office-ide.js <empty folder> <vsix>`: installs into throwaway profiles of both editors and opens the tab.
   Forward slashes in every path. `vsce package` took 40 to over 60 s here: never hide its output.
 - Never reload or restart the owner's editors: it ends running Claude tabs.
 
-## Next: the manager in the office, and faster updates (asked by the owner, 26 Dec 2026)
+## The manager in the office, and faster updates (asked by the owner, 26 Dec 2026)
 The owner: "let them use a bit of tokens to be real time and create a global agent who manages the entire space". This lifts the
 old "no tokens" goal for the manager only. Drawing the office stays free.
-
-**Done:** `~/.claude/agents/office-manager.md` (global, model haiku; its text is the only copy of its rules) and `tools/office-state.js`
-(the facts it judges by). Not done: anything in the Office tab.
 
 **Measured:** `claude -p --model haiku --tools "" --system-prompt <the agent file without its frontmatter> --strict-mcp-config
 --setting-sources "" --disable-slash-commands --no-session-persistence --output-format json`, the state on stdin: 1,350 to 1,720 tokens in,
@@ -46,18 +43,22 @@ old "no tokens" goal for the manager only. Drawing the office stays free.
 full agent (`claude --agent office-manager`) the same question took 33,000 tokens in. On planted problems it was right 3 times of 3.
 While it runs, the call has a file in `~/.claude/sessions` like any tab: give it a working folder of its own and leave that folder out.
 
-**To build (0.10.0)** (0.9.0 became the phones and the huddle, same day; its `askClaude` in `office/huddle.js` is the way to call Claude,
-and its files the way to count calls over all windows)
-1. **Real time, free:** `fs.watch` on `~/.claude/sessions` and the projects folder (see `plan/monitor.js`) triggers a look, at most
-   4 a second; the 2 s look stays as the fallback. Tokens cannot make this faster: a model call takes seconds.
-2. **The manager's figure** in the office of whichever repository is shown, with a place of its own and a speech bubble for what
-   it last said and when. In no count. Its dot is green while a call runs.
-3. **When it speaks:** something changed that matters (a tab waits, an agent failed, one silent for 10 minutes, two agents
-   started), at most once in 5 minutes and 60 times a day over all windows, only while the tab is visible, never two calls at once.
-   A tab that waits and an agent that is silent are known without a model: show those at once, for free.
-4. **Settings:** on or off, and the daily limit. The page shows the calls and tokens used today.
-5. **Security:** `claude` is started with an argument list, never through a shell; the state goes in on stdin; the answer is shown as
-   text, cut at 300 characters. No tools, so nothing in a job title can make it act.
-6. **It gives no orders.** The owner wants repositories kept apart (26 Dec 2026): it reports to the owner only. Orders across
-   repositories would need the owner's explicit word.
-- `office-state.js` moves from `tools/` to `office/`, because `tools/` is not packaged; change the path in the agent file with it.
+**Built in 0.10.0 (26 Dec 2026)**, with silver screens, people who turn and the coffee machine, asked for by the owner the same day. How it works is in the design.
+The manager gives no orders. The owner wants repositories kept apart (26 Dec 2026): it reports to the owner only. Orders across repositories would need the owner's explicit word.
+
+**Decided while building it (26 Dec 2026)**
+- One light look at all open repositories (`reader.everyone()`), for the manager alone and at most once a second. It leaves the count of unreadable
+  records alone: `snapshot()` prunes that to the repository it has just read.
+- A call is about keys (`waits:<tab>`, `silent:<run>`, `lost:<run>`, `work:<run>` where two or more are at work), never about ages. The first look of a window is the
+  start, not news. News has to stand still for 5 s, so jobs given together make one call and a question answered at once makes none.
+- One file per five minutes, made with "fail if it exists", holds the call, its answer and its keys: other windows know what was covered.
+- The design let a failed agent start a call, but neither the state nor the rules spoke of one: the answer would have been "All calm". Both do now.
+- The bubble shows the last word only while everything it was about still holds. Otherwise it shows what is known without Claude.
+- Claude Code seems to write its session files in place: one that cannot be read keeps its last good reading, or the CEO would leave the picture for a moment.
+
+## Ideas for the looks, none of them with tokens (26 Dec 2026, not decided)
+1. **Work you can see.** The desk shows what the agent does: typing for an edit, a book for reading, a lens for a search, green text on the screen for a command. The tool's name is
+   already in the model, so it is information and not only decoration.
+2. **Day and night.** The light in the windows and rooms follows the clock of the computer; in the evening the desk lamps of those at work are on.
+3. **A day's work on the desk.** A folder for each finished job.
+4. **The plan on the wall.** The board in the meeting room shows the 5-hour and weekly limit, from `latest.json`.

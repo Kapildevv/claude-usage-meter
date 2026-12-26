@@ -388,3 +388,15 @@ test('jobs given together are a set, although somebody else has been at work all
   const both = office({ roster, past: [singles[1], pair[0], { ...singles[0], endedAt: NOW - 9 * MIN }], runs: [pair[1]] })
   assert.equal(both.review.jobs, 4)
 })
+
+test('the manager has a place of its own and is in no count; its dot is green while Claude is asked', () => {
+  const roster = [agent('fixer'), agent('qa')]
+  const without = office({ roster, runs: [run('a1', 'fixer')] })
+  assert.equal(at(without, 'manager'), undefined)
+  for (const calling of [false, true]) {
+    const manager = { facts: [], say: 'calm', calling, calls: 0, tokens: 0, limit: 60 }
+    const m = office({ roster, runs: [run('a1', 'fixer')], manager })
+    assert.deepEqual(at(m, 'manager'), { key: 'manager', kind: 'manager', name: 'Manager', place: 'manager', seat: 0, state: calling ? 'working' : 'idle' })
+    assert.deepEqual([m.manager, m.counts, m.seats, m.desks, m.working], [manager, without.counts, without.seats, without.desks, without.working])
+  }
+})

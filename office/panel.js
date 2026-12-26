@@ -1,7 +1,7 @@
 // The Office tab: the agents of one repository, drawn as an office. Read-only: the page can say "ready" or ask
-// for another repository from the list it was sent, and nothing here talks to an agent. Nothing is read while the tab
-// is closed or hidden. One thing costs tokens: after a set of jobs huddle.js asks Claude once about the gaps, within
-// the limit the user sets. The page cannot ask for that.
+// for another repository from the list it was sent, and nothing here talks to an agent. Nothing is read or watched while
+// the tab is closed or hidden. Two things cost tokens, each within a limit the user sets: after a set of jobs huddle.js asks
+// Claude once about the gaps, and manager.js asks what needs attention when something new has happened. The page can ask for neither.
 'use strict'
 const vscode = require('vscode')
 const crypto = require('crypto')
@@ -9,15 +9,21 @@ const path = require('path')
 const { OfficeReader } = require('./sources.js')
 const { buildOffice } = require('./model.js')
 const { Huddle, askClaude } = require('./huddle.js')
+const { Manager } = require('./manager.js')
+const { follow } = require('./watch.js')
 
 const VIEW_TYPE = 'claudeOffice'
-const TICK = 2000
+const TICK = 2000 // for what a watcher misses, and for what changes with the time alone
+const ROUND = 1000 // the manager looks at all repositories, which takes longer: once a second is enough
 
 let current
 let reader
 let huddle
+let manager
+let watcher
 
-const perDay = () => Math.min(100, Math.max(0, Math.floor(Number(vscode.workspace.getConfiguration('claudeUsageMeter').get('officeHuddlesPerDay', 20))) || 0))
+const setting = (key, fallback) => vscode.workspace.getConfiguration('claudeUsageMeter').get(key, fallback)
+const perDay = (key, usual, most) => Math.min(most, Math.max(0, Math.floor(Number(setting(key, usual))) || 0))
 
 /** The command that Claude Code's own extension brings along, for when there is none on the PATH. */
 function bundled() {
@@ -57,18 +63,41 @@ class OfficePanel {
         else if (m?.type !== 'ready') return
         this.refresh(true)
       }),
-      panel.onDidChangeViewState(() => panel.visible && this.refresh(true)),
+      panel.onDidChangeViewState(() => {
+        this.follow()
+        if (panel.visible) this.refresh(true)
+      }),
       panel.onDidDispose(() => this.dispose()),
     ]
     this.timer = setInterval(() => panel.visible && this.refresh(false), TICK)
+    this.follow()
+  }
+
+  /** Watches the files while the tab is visible, and only then. */
+  follow() {
+    if (this.panel.visible && !this.disposed) this.watching ??= watcher(() => this.refresh(false))
+    else {
+      this.watching?.close()
+      this.watching = undefined
+    }
+  }
+
+  /** What the manager knows and says; nothing when it is switched off. */
+  managed() {
+    if (!setting('officeManager', true)) return undefined
+    if (!(Date.now() - this.roundAt < ROUND)) {
+      this.roundAt = Date.now()
+      this.offices = reader.everyone()
+    }
+    return manager.look(this.offices, { limit: perDay('officeManagerPerDay', 60, 200) })
   }
 
   refresh(force) {
     try {
       const folders = (vscode.workspace.workspaceFolders ?? []).map(w => w.uri.fsPath)
-      const model = buildOffice(reader.snapshot({ folders, pick: this.pick }), this.memory)
+      const model = buildOffice({ ...reader.snapshot({ folders, pick: this.pick }), manager: this.managed() }, this.memory)
       this.repos = new Set(model.repos.map(r => r.key))
-      const found = huddle.look(this.memory.review, { limit: perDay(), story: id => reader.story(id) })
+      const found = huddle.look(this.memory.review, { limit: perDay('officeHuddlesPerDay', 20, 100), story: id => reader.story(id) })
       if (model.review) model.review.found = found
       const sig = JSON.stringify({ ...model, at: 0 })
       if (!force && sig === this.sig) return
@@ -91,6 +120,7 @@ class OfficePanel {
   dispose() {
     this.disposed = true
     clearInterval(this.timer)
+    this.follow()
     for (const d of this.disposables) d.dispose()
     if (current === this) current = undefined
   }
@@ -115,10 +145,11 @@ function html(webview, extensionUri) {
 <p id="fault" role="alert" hidden></p>
 <p id="note" hidden></p>
 <div class="floorwrap"><div id="stage" role="img" aria-label="Office"><svg id="links" aria-hidden="true"></svg></div></div>
+<section id="manager" hidden><h2>Office manager</h2><ul id="facts"></ul><p id="word"></p><p id="cost"></p></section>
 <section id="review" hidden><h2>Last huddle</h2><p id="set"></p><ul id="gaps"></ul><p id="spent"></p></section>
 <section id="jobs" hidden><h2>At work now</h2>
 <table><thead><tr><th>Agent</th><th>Job</th><th>Doing</th><th>For</th></tr></thead><tbody id="rows"></tbody></table></section>
-<p class="foot">Read every 2 seconds from the files Claude Code keeps on this computer. A green dot means at work, a red one idle. Phones with the same number, joined by a dotted line, are on one call; CEO beside an agent means it is on the phone with the CEO, who stands for every open tab of this repository. When a set of jobs is over the team meets, and Claude is asked once what the gaps are: that is the only thing here that uses tokens. Coffee breaks, HR and salaries are only for show.</p>
+<p class="foot">Read from the files Claude Code keeps on this computer as soon as they change, and every 2 seconds. The manager watches every repository with an open tab, tells you what needs attention and gives no orders. A green dot means at work, a red one idle. Phones with the same number, joined by a dotted line, are on one call; CEO beside an agent means it is on the phone with the CEO, who stands for every open tab of this repository. When a set of jobs is over the team meets, and Claude is asked once what the gaps are. That and the manager's questions, each within its own daily limit, are all that uses tokens here. Coffee breaks, HR and salaries are only for show.</p>
 </main>
 <script nonce="${nonce}" src="${media('office.js')}"></script>
 </body>
@@ -127,13 +158,16 @@ function html(webview, extensionUri) {
 
 function register(context, options) {
   reader = options?.reader ?? new OfficeReader()
-  huddle = options?.huddle ?? new Huddle({ ask: q => askClaude({ ...q, places: bundled() }), changed: () => current?.panel.visible && current.refresh(false) })
+  watcher = options?.follow ?? follow
+  const calls = { ask: q => askClaude({ ...q, places: bundled() }), changed: () => current?.panel.visible && current.refresh(false) }
+  huddle = options?.huddle ?? new Huddle(calls)
+  manager = options?.manager ?? new Manager(calls)
   const item = vscode.window.createStatusBarItem('claudeUsageMeter.office', vscode.StatusBarAlignment.Right, 997)
   item.name = 'Claude Office'
   item.text = '$(organization)'
   item.tooltip = 'Open the Claude Office: this repository\'s agents, at work or idle'
   item.command = 'claudeUsageMeter.showOffice'
-  const paint = () => (vscode.workspace.getConfiguration('claudeUsageMeter').get('officeItem', true) ? item.show() : item.hide())
+  const paint = () => (setting('officeItem', true) ? item.show() : item.hide())
   paint()
   context.subscriptions.push(
     item,

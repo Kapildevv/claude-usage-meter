@@ -47,7 +47,9 @@
 .edge { fill: color-mix(in srgb, var(--wood) 68%, #000); }
 .stone { fill: color-mix(in srgb, #cfd5dd 80%, var(--bg)); }
 .steel { fill: #8f9baa; }
-.screen { fill: #39414d; }
+.silver { fill: #c3c8cf; }
+.silver.low { fill: #a9afb8; }
+.rim { fill: none; stroke: #7c838d; stroke-width: 0.6; }
 .frame { fill: color-mix(in srgb, #e6e9ee 60%, var(--bg)); }
 .bar { stroke: color-mix(in srgb, #e6e9ee 60%, var(--bg)); stroke-width: 2; }
 .pole { stroke: #6d7785; stroke-width: 2.4; fill: none; }
@@ -64,7 +66,7 @@
 
 .desk { position: absolute; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; }
 .desk.boss .label { display: none; }
-.lamp { fill: #6d7785; }
+.lamp { fill: #8d949e; }
 .desk.on .lamp { fill: var(--work); }
 .desk .label, .fig .name {
   text-align: center; font-size: 11px; line-height: 15px; max-height: 30px; overflow: hidden; overflow-wrap: anywhere;
@@ -93,8 +95,8 @@
 /* A coffee. The angles are worked out for an upper arm of 7 and a forearm of 11: the cup is level on the way up, its edge meets the
    mouth, and only there it is tilted. */
 .drink { display: none; }
-[data-place='cafe']:not(.walking) .drink { display: block; }
-[data-place='cafe']:not(.walking) .arm.l { display: none; }
+.served .drink { display: block; }
+.served .arm.l { display: none; }
 .upper, .fore, .cup { transform-box: view-box; }
 .upper { transform-origin: 10.4px 28px; transform: rotate(56.8deg); }
 .fore { transform-origin: 10.4px 35px; transform: rotate(-121.7deg); }
@@ -103,8 +105,21 @@
 .mark { display: none; position: absolute; left: -8px; top: -6px; box-shadow: 0 1px 3px #0007; width: 18px; height: 18px; border-radius: 50%; background: var(--wait); color: #1c1c1c; font-weight: 700; text-align: center; line-height: 18px; }
 [data-state='waiting'] .mark { display: block; }
 /* The meeting room: one side sits behind the table, the other is seen from behind. */
-.nape, .glad, .cash { display: none; }
-.fig[data-side='near']:not(.walking) .nape { display: block; }
+.nape, .back-of-chair, .glad, .cash { display: none; }
+.fig[data-side='near']:not(.walking) .nape, .fig[data-side='near']:not(.walking) .back-of-chair { display: block; }
+/* On the way: up shows the back, sideways the face looks where it goes. */
+[data-way='up'] .nape { display: block; }
+.walking[data-way='left'] .calm { transform: translateX(-3.4px); }
+.walking[data-way='right'] .calm { transform: translateX(3.4px); }
+.walking[data-way='left'] :is(.collar, .tie, .badge) { transform: translateX(-2px); }
+.walking[data-way='right'] :is(.collar, .tie, .badge) { transform: translateX(2px); }
+/* At the coffee machine: a hand on it while it pours. */
+.queueing .name, .brewing .handy, .pour { display: none; }
+.brewing .arm.r { transform: rotate(-78deg); }
+.ready { fill: #e2574c; }
+.pouring .ready { fill: #4fd06a; }
+.pouring .pour { display: block; }
+.pouring .jug { display: none; }
 .fig[data-side='near']:not(.walking) .lit { top: 7px; left: 34px; }
 .fig[data-side='near']:not(.walking) .leg { display: none; }
 /* The name on the back of the chair: below it, the next row's heads would cover it. */
@@ -129,6 +144,20 @@
 .calling:not(.walking) .arm.l { transform: rotate(152deg); }
 .calling .handy, .desk.up .handset, .fig[data-place='desk']:not(.walking) .handy { display: none; }
 [data-state='waiting'] .phone { display: none !important; }
+
+/* The office manager: a bubble with what needs attention, over whoever passes behind it. */
+.say {
+  position: absolute; z-index: 4500; box-sizing: border-box; padding: 5px 10px 4px; border-radius: 10px;
+  display: flex; flex-direction: column; gap: 3px;
+  background: #fdfdfb; color: #22262d; border: 1.5px solid #8d96a5; box-shadow: 0 2px 5px #0005; font-size: 12px; line-height: 15px;
+}
+.say::before, .say::after { content: ''; position: absolute; left: 100%; top: 14px; border: 7px solid transparent; border-left: 11px solid #8d96a5; border-right: 0; }
+.say::after { left: calc(100% - 2px); border-left-color: #fdfdfb; }
+.say.urgent { border-color: var(--wait); }
+.say.urgent::before { border-left-color: var(--wait); }
+.say .words { overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.say .when { font-size: 10.5px; line-height: 12px; color: #5d6673; }
+.fig[data-kind='manager'] .arm.r { transform: rotate(-18deg); }
 
 /* HR, and two seconds of joy for whoever has just been paid. */
 .fig[data-place='payroll'] .name { display: none; }
@@ -171,6 +200,7 @@
   .walking .who { animation: bob 0.21s ease-in-out infinite alternate; }
   .fig[data-place='desk'][data-state='working']:not(.walking) .arm.l { animation: type 0.24s ease-in-out infinite alternate; }
   .fig[data-place='desk'][data-state='working']:not(.walking) .arm.r { animation: type 0.24s ease-in-out -0.12s infinite alternate; }
+  .stream { stroke-dasharray: 3 1.2; animation: pour 0.25s linear infinite; }
   .upper { animation: sip-upper 8s ease-in-out var(--late, 0s) infinite; }
   .fore { animation: sip-fore 8s ease-in-out var(--late, 0s) infinite; }
   .cup { animation: sip-cup 8s ease-in-out var(--late, 0s) infinite; }
@@ -178,6 +208,7 @@
   [data-lit='on'] .lit { animation: glow 1.6s ease-in-out infinite; }
   .desk.on .lamp { animation: blink 1.6s ease-in-out infinite alternate; }
   .steam { animation: steam 2.4s ease-in-out infinite, sip-steam 8s ease-in-out var(--late, 0s) infinite; }
+  .walking :is(.upper, .fore, .cup, .steam) { animation: none; }
   .cloud .dot { animation: think 1.2s infinite; }
   .cloud .d1 { animation-delay: 0.2s; }
   .cloud .d2 { animation-delay: 0.4s; }
@@ -199,6 +230,7 @@
 @keyframes wave { from { transform: rotate(-178deg); } to { transform: rotate(-148deg); } }
 @keyframes glow { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--work) 60%, transparent); } 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--work) 0%, transparent); } }
 @keyframes blink { from { opacity: 0.55; } to { opacity: 1; } }
+@keyframes pour { to { stroke-dashoffset: -4.2; } }
 @keyframes steam { 0%, 100% { opacity: 0.25; transform: translateY(1px); } 50% { opacity: 1; transform: translateY(-1px); } }
 @keyframes think { 0%, 60%, 100% { opacity: 0.3; } 30% { opacity: 1; } }
 @keyframes hop { 0%, 100% { transform: translateY(0); } 45% { transform: translateY(-11px); } }
@@ -209,13 +241,14 @@
 @keyframes flow { to { stroke-dashoffset: -8; } }
 @keyframes ring { from { rotate: -7deg; } to { rotate: 7deg; } }
 
-#jobs, #review { margin-top: 18px; max-width: 1240px; }
-#review p { margin: 0 0 6px; }
-#gaps { margin: 0 0 6px; padding-left: 18px; }
+#jobs, #review, #manager { margin-top: 18px; max-width: 1240px; }
+#review p, #manager p { margin: 0 0 6px; overflow-wrap: anywhere; }
+#gaps, #facts { margin: 0 0 6px; padding-left: 18px; }
+#facts:empty { display: none; }
 #gaps:not(.found) { list-style: none; padding-left: 0; }
-#gaps li { margin: 2px 0; overflow-wrap: anywhere; }
-#spent { color: var(--muted); font-size: 0.86em; }
-#jobs h2, #review h2 { font-size: 1.05em; margin: 0 0 6px; }
+#gaps li, #facts li { margin: 2px 0; overflow-wrap: anywhere; }
+#spent, #cost { color: var(--muted); font-size: 0.86em; }
+#jobs h2, #review h2, #manager h2 { font-size: 1.05em; margin: 0 0 6px; }
 #jobs table { width: 100%; border-collapse: collapse; }
 #jobs th { text-align: left; font-weight: 500; color: var(--muted); }
 #jobs th, #jobs td { padding: 5px 10px 5px 0; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }

@@ -47,6 +47,9 @@ function pidAlive(pid) {
   }
 }
 
+// Session file -> its last record. Claude Code seems to write these in place, so a look can catch half of one.
+const lastGood = new Map()
+
 /**
  * The running sessions, from the registry. Whitelisted fields only: a record
  * also holds a messaging socket path and bridge ids, which stay in the file.
@@ -57,17 +60,22 @@ function pidAlive(pid) {
  */
 function readSessions(home = CLAUDE, alive = pidAlive) {
   const dir = path.join(home, 'sessions')
-  const own = path.resolve(home, 'usage-meter', 'huddles').toLowerCase() // the Office tab's own short calls (office/huddle.js)
+  // The Office tab's own short calls (office/huddle.js, office/manager.js).
+  const own = ['huddles', 'manager'].map(name => path.resolve(home, 'usage-meter', name).toLowerCase())
   const out = []
-  for (const name of names(dir)) {
+  const files = names(dir)
+  for (const file of lastGood.keys()) if (path.dirname(file) === dir && !files.includes(path.basename(file))) lastGood.delete(file)
+  for (const name of files) {
     if (!name.endsWith('.json')) continue
-    const rec = readJson(path.join(dir, name))
+    const file = path.join(dir, name)
+    const rec = readJson(file) ?? lastGood.get(file)
     if (!rec || typeof rec !== 'object') continue
+    lastGood.set(file, rec)
     if (rec.spare === true) continue
     if (!Number.isInteger(rec.pid) || rec.pid <= 0) continue
     if (typeof rec.sessionId !== 'string' || !SESSION_ID.test(rec.sessionId)) continue
     if (typeof rec.cwd !== 'string' || !rec.cwd) continue
-    if (path.resolve(rec.cwd).toLowerCase() === own) continue
+    if (own.includes(path.resolve(rec.cwd).toLowerCase())) continue
     if (!alive(rec.pid)) continue
     const status = rec.status === 'busy' || rec.status === 'waiting' ? rec.status : 'idle'
     out.push({

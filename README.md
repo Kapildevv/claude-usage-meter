@@ -102,20 +102,31 @@ have open as an office, and keeps it live:
 | **HR** | a small room in the corner. HR calls each agent after a finished job and pays it, which makes it happy for two seconds; only for show, and HR is in no count |
 | **Work stations** | the repository's own agents (`.claude/agents`), each at its own desk, working or idle, and helpers at work |
 | **Gate** | helpers that are not the repository's own agents come in and leave here |
+| **Corridor** | the office manager, who watches every repository with an open tab, not only this one, and is in no count |
 
 - **The dot** on every figure: green while it is actively working, red when it is not.
 - **Phones.** Everyone has one, so nobody leaves the desk for a talk between two. A cloud over a figure means it is talking.
   - On the phone with the CEO: **CEO** stands beside the agent.
   - Two or more others on one call: the same **number** on each phone, and a dotted line between them.
   - A call is only drawn for a job, a report or a message Claude Code recorded in the last 10 seconds. HR's calls are for show.
+- **The manager's bubble** says what needs your attention, in every repository: a tab that waits for you, an agent that did not finish, one that
+  has given no sign of life for 10 minutes. These are told at once and cost nothing. When something new happens, Claude is asked what matters
+  most and whether two agents are on the same job. The same stands below the picture, with the last answer and what it cost. The manager gives no orders.
 - **The last huddle.** A set of jobs is two or more jobs a tab gave out at the same time. (Jobs given one by one count as
   a set once nobody of that tab is at work.) When the last one ends, everyone who had one meets the CEO, and below the picture stands which jobs did not finish and what gaps Claude sees in the reports.
 - Hover a figure for its job, what it is doing and for how long. The same is in words below the picture.
 - Pick another repository at the top. Every repository with an open Claude Code tab is on the list, worktrees included.
-- **Tokens.** Drawing the office uses none: it reads files, every 2 seconds, and only while the tab is visible. The gaps are the one
-  exception: one question to Claude (Haiku) for each set of jobs, about 6,000 tokens. At most 20 a day and one in five minutes, over
-  all windows together, and only while the Office tab is visible. Change the number, or switch it off with 0, in
-  `claudeUsageMeter.officeHuddlesPerDay`. Claude reads the jobs and the reports, not the work itself, so it can be wrong.
+- **Tokens.** Drawing the office uses none: it reads files, as soon as they change and every 2 seconds, and only while the tab is visible.
+  Two things ask Claude (Haiku), each at most once in five minutes over all windows together, and only while the Office tab is visible:
+
+  | Question | Tokens | At most | Setting (0 switches it off) |
+  |---|---|---|---|
+  | The gaps after a set of jobs | about 6,000 | 20 a day | `claudeUsageMeter.officeHuddlesPerDay` |
+  | The manager: what needs attention | about 2,000 | 60 a day | `claudeUsageMeter.officeManagerPerDay` |
+
+  Claude reads the jobs and the reports, or for the manager only names, job titles and times, not the work itself. So it can be wrong.
+- The manager's rules are the text of the agent file `~/.claude/agents/office-manager.md`; without it Claude is not asked. A copy is in
+  `docs/office-manager.md` of the source.
 
 It shows Claude Code agents only, in VS Code and in Antigravity IDE. An agent that vanishes in the middle of a command can stay
 green for up to 30 minutes, one that vanishes while waiting for something else for up to an hour; closing its tab ends both.
@@ -138,6 +149,8 @@ stacks. Change it with `claudeUsageMeter.notify.style`.
 | `claudeUsageMeter.robotItem` | `true` | Shows the Robot item: tabs working of tabs open. |
 | `claudeUsageMeter.officeItem` | `true` | Shows the Office icon. |
 | `claudeUsageMeter.officeHuddlesPerDay` | `20` | How many sets of jobs a day Claude is asked about, at most (0 to 100). `0` switches it off. |
+| `claudeUsageMeter.officeManager` | `true` | Shows the office manager. |
+| `claudeUsageMeter.officeManagerPerDay` | `60` | How many times a day the manager may ask Claude, at most (0 to 200). With `0` it still tells what is known without. |
 | `claudeUsageMeter.notify.style` | `statusBar` | How notices appear:<br>• `statusBar`: one line, replaced by the next<br>• `popup`: one popup at a time, the rest go to the status bar line<br>• `off`: no notices |
 | `claudeUsageMeter.notify.agentFinished` | `true` | Includes finished agents in notices. |
 | `claudeUsageMeter.notify.agentFailed` | `true` | Includes failed agents in notices. |
@@ -179,7 +192,9 @@ It is never logged or stored by the extension, and never sent to the Plan tab.
 
 After a set of agent jobs is over, the Office tab sends parts of those jobs and of their reports (12,000 characters at most) to
 Claude, through the `claude` command and your own Claude Code sign-in: the same place they came from. The answers are kept for a
-week in `~/.claude/usage-meter/huddles/`. Set `claudeUsageMeter.officeHuddlesPerDay` to `0` to send nothing.
+week in `~/.claude/usage-meter/huddles/`. When something new happens in one of the repositories with an open tab, the office manager sends the names of
+those repositories, the titles of their tabs, and the names, job titles and times of their agents the same way; its answers are kept for a week in
+`~/.claude/usage-meter/manager/`. Set `claudeUsageMeter.officeHuddlesPerDay` and `claudeUsageMeter.officeManagerPerDay` to `0` to send nothing.
 
 Everything else is read from files on your machine, and nothing is sent anywhere else.
 
@@ -190,3 +205,13 @@ Everything else is read from files on your machine, and nothing is sent anywhere
 - **A new version does not show.** Run **Developer: Reload Window**.
 - **Figures look wrong, or show as zero.** The Plan tab shows a red *Transcript format* note when Claude
   Code changes how it records sessions. Open **Output → Claude Usage Meter** for read times and errors.
+
+## Change it yourself
+
+The source is at <https://github.com/Kapildevv/claude-usage-meter>, the mod for Claude Code at
+<https://github.com/Kapildevv/claude-usage-meter-mod>. Nothing has to be built and nothing has to be installed first.
+
+1. Run the tests: `node --test format.test.js office/*.test.js plan/*.test.js robot/*.test.js`
+2. Pack it: `npx @vscode/vsce package`
+3. Install it: `code --install-extension claude-usage-meter-<version>.vsix`, then **Developer: Reload Window**. Reloading ends Claude Code tabs that
+   are running in that window.

@@ -1,13 +1,15 @@
 // node tools/office-look.js <this folder> <empty folder>: plays the office with made-up agents in a real browser, takes
 // pictures, and fails on what the unit tests cannot see: a page error, a name nobody can read, someone walking for a talk
-// that is a phone call, two ends of a call with different numbers, joy for someone who is not being paid. SCALE=2: finer pictures.
-// A third argument plays some scenes only: calls, back, coffee, huddle or real. Two at a time side by side finish sooner than all in one.
+// that is a phone call, two ends of a call with different numbers, joy for someone who is not being paid, a cup that comes from
+// nowhere. SCALE=2: finer pictures. A third argument plays one scene only: calls, back, coffee, huddle, manager or real. Three at a time side by side,
+// each with an empty folder of its own; all six at once are too much for `calls`, which measures two seconds.
 const fs = require('fs')
 const path = require('path')
 const [, , X, T, only] = process.argv
 const { chromium } = require(process.env.USERPROFILE + '/.claude/tools/browser-upload/node_modules/playwright-core')
 const { HUDDLE, MEET, buildOffice } = require(X + '/office/model.js')
 const { OfficeReader } = require(X + '/office/sources.js')
+const { Manager } = require(X + '/office/manager.js')
 
 const body = /<body[\s\S]*<\/main>/.exec(fs.readFileSync(X + '/office/panel.js', 'utf8'))[0]
 const themes = {
@@ -16,7 +18,7 @@ const themes = {
 }
 for (const [t, colours] of Object.entries(themes)) {
   const vars = Object.entries({ ...colours, 'font-family': 'Segoe UI', 'font-size': '13px' }).map(([k, v]) => `--vscode-${k}:${v}`).join(';')
-  fs.writeFileSync(`${T}/office-${t}.html`, `<!doctype html><html><head><style>:root{${vars}}</style><link rel=stylesheet href="file:///${X}/media/plan.css"><link rel=stylesheet href="file:///${X}/media/office.css"></head>${body}<script>window.sent=[];window.acquireVsCodeApi=()=>({postMessage:m=>sent.push(m)})</script><script src="file:///${X}/media/office.js"></script></body></html>`)
+  fs.writeFileSync(`${T}/office-${t}.html`, `<!doctype html><html><head><meta charset=utf-8><style>:root{${vars}}</style><link rel=stylesheet href="file:///${X}/media/plan.css"><link rel=stylesheet href="file:///${X}/media/office.css"></head>${body}<script>window.sent=[];window.acquireVsCodeApi=()=>({postMessage:m=>sent.push(m)})</script><script src="file:///${X}/media/office.js"></script></body></html>`)
 }
 
 const roster = ['ceo', 'code-fixer', 'code-reviewer', 'dashboard-designer', 'data-analyst', 'flutter-architect', 'flutter-frontend-designer', 'handoff-writer', 'qa-tester', 'reconciliation-expert', 'release-engineer', 'researcher'].map(name => ({ name, about: `${name} does its part`, lead: name === 'ceo' }))
@@ -28,11 +30,11 @@ const check = (ok, what) => ok || wrong.push(what)
 /** An office of its own clock: `look` moves the clock and gives the model for these runs. */
 function office(repo = 'shop-app') {
   const memory = {}
-  const o = { now: NOW }
+  const o = { now: NOW, manager: { facts: [], say: 'calm', calling: false, calls: 3, tokens: 5400, limit: 60 } }
   o.run = (id, type, label, over) => ({ id, type, label, tab: 't1', state: 'working', startedAt: o.now - 600e3, wroteAt: o.now, tool: 'Bash', messages: [], ...over })
   o.look = (ms, { runs = [], past = [], tabs = [CEO] }) => {
     o.now += ms
-    return buildOffice({ repo: { key: 'k', label: repo }, repos: [{ key: 'k', label: repo, tabs: tabs.length }], roster, tabs, runs, past, lastJobs: { researcher: { label: 'Compare stores', at: NOW - 3600e3 } }, now: o.now }, memory)
+    return buildOffice({ repo: { key: 'k', label: repo }, repos: [{ key: 'k', label: repo, tabs: tabs.length }], roster, tabs, runs, past, lastJobs: { researcher: { label: 'Compare stores', at: NOW - 3600e3 } }, manager: o.manager, now: o.now }, memory)
   }
   return o
 }
@@ -85,8 +87,10 @@ function office(repo = 'shop-app') {
       }
       const bad = []
       const owners = [...document.querySelectorAll('.fig'), ...document.querySelectorAll('.desk')]
+      const say = document.querySelector('.say')?.getBoundingClientRect()
       const texts = owners.flatMap(o => ['.name', '.label', '.phone', '.tag'].map(q => ({ o, q, z: +o.style.zIndex, n: o.querySelector(q), r: words(o.querySelector(q)) })).filter(t => t.r))
       for (const t of texts) {
+        if (hit(t.r, say)) bad.push(`${t.n.textContent} (${t.q}) by the manager's bubble`)
         for (const g of owners) {
           if (g === t.o) continue
           const over = +g.style.zIndex >= t.z
@@ -182,8 +186,9 @@ function office(repo = 'shop-app') {
     await covered(p, `look back ${theme} ${width}`)
     await shot(p, `5-look-back-${theme}`)
     await send(p, o.look(HUDDLE, { past, runs: [last] }))
-    await p.waitForSelector('.joy', { state: 'attached', timeout: 8000 })
-    same('then the pay, once back at the desk', (await see(p)).joy, ['qa-tester'])
+    // Who is happy is read in the same look that finds them: asked a moment later, the two seconds can be over.
+    const happy = await p.waitForFunction(() => { const n = [...document.querySelectorAll('.joy .name')].map(e => e.textContent); return n.length && n }, undefined, { timeout: 8000 })
+    same('then the pay, once back at the desk', await happy.jsonValue(), ['qa-tester'])
     await settled(p)
     const words = await p.evaluate(() => document.querySelector('#set').textContent)
     const why = async found => {
@@ -225,13 +230,117 @@ function office(repo = 'shop-app') {
     await p.close()
   }
 
+  /** Someone goes for a coffee: up with their back to us, to the machine, a cup made there, and only then to their place to drink it. */
+  const fetch = async theme => {
+    const p = await open(theme, 960)
+    const o = office()
+    await send(p, o.look(0, {}))
+    await p.waitForTimeout(300)
+    await p.evaluate(() => {
+      window.trail = {}
+      const step = () => {
+        const floor = document.querySelector('#stage').getBoundingClientRect()
+        for (const f of document.querySelectorAll('.fig')) {
+          const shown = q => getComputedStyle(f.querySelector(q)).display !== 'none'
+          const at = f.querySelector('.person').getBoundingClientRect()
+          const now = { t: performance.now(), x: at.x + 24 - floor.x, y: at.bottom - floor.y, walks: f.classList.contains('walking'), back: shown('.nape'), cup: shown('.drink'), brews: f.classList.contains('brewing'), pours: getComputedStyle(document.querySelector('.pour')).display !== 'none', place: f.dataset.place }
+          ;(trail[f.querySelector('.name').textContent] ??= []).push(now)
+        }
+        window.filming = requestAnimationFrame(step)
+      }
+      step()
+    })
+    const stage = await p.locator('#stage').boundingBox()
+    const cafe = name => p.screenshot({ path: `${T}/s-${name}-${theme}.png`, clip: { x: stage.x + 160, y: stage.y, width: 260, height: 250 } })
+    // Pictures only. On a busy computer the moment can be over before one is taken: that is said, and is no fault of the
+    // page. Whether each moment was there is judged below, from every frame the page itself kept.
+    const moment = async (what, selector, wait, take) => {
+      const there = await p.waitForSelector(selector, { state: 'attached', timeout: 5000 }).catch(e => { if (e.name !== 'TimeoutError') throw e })
+      if (!there) return console.log(`note: no ${theme} picture of ${what}, the moment was over`)
+      await p.waitForTimeout(wait)
+      await take()
+    }
+    const shots = async () => {
+      await moment('someone walking up', '.walking[data-way=up]', 500, () => p.locator('#stage').screenshot({ path: `${T}/s-11-up-${theme}.png` }))
+      await moment('the machine', '.brewing', 400, () => cafe('12-machine'))
+      await moment('someone with a cup', '.served.walking', 150, () => cafe('13-with-a-cup'))
+    }
+    await send(p, o.look(3 * 60e3, {})) // three minutes later all the drinkers are others: a queue
+    await shots()
+    await p.waitForFunction(() => !document.querySelector('.walking, .queueing'), undefined, { timeout: 25000 })
+    const trail = await p.evaluate(() => (cancelAnimationFrame(filming), trail))
+    const goers = Object.entries(trail).filter(([, t]) => t[0].place !== 'cafe' && t.at(-1).place === 'cafe')
+    check(goers.length >= 2, `coffee: ${goers.length} went for one`)
+    for (const [name, t] of goers) {
+      const first = t.findIndex(s => s.cup)
+      const made = t.filter(s => s.brews)
+      check(first > 0 && made.length && made[0].t < t[first].t, `coffee: ${name} has a cup before it was made`)
+      const ms = made.length ? made.at(-1).t - made[0].t : 0
+      check(Math.abs(ms - 2600) < 250 && made.every(s => s.back && s.pours && !s.walks), `coffee: ${name} at the machine for ${Math.round(ms)} ms`)
+      check(t.some(s => s.cup && s.walks), `coffee: ${name} does not carry the cup from the machine`)
+      check(!t.at(-1).back && t.at(-1).cup, `coffee: ${name} does not face us with a cup at the end`)
+    }
+    let up = 0
+    const late = {} // how long someone has looked the wrong way, in ms: a turn may come a few frames after the corner
+    for (const [name, t] of Object.entries(trail)) for (let i = 1; i < t.length; i++) {
+      const [a, b] = [t[i - 1], t[i]]
+      if (!a.walks || !b.walks) continue
+      // Not at a corner: the class turns a frame or so beside it.
+      const steady = t.slice(Math.max(0, i - 4), i + 4).every(s => s.walks) && t[i + 3] && Math.sign(t[i + 3].y - b.y) === Math.sign(b.y - a.y) && Math.sign(t[i - 4]?.y - t[i - 3]?.y) === Math.sign(a.y - b.y)
+      if (!steady || Math.abs(b.y - a.y) < Math.abs(b.x - a.x) * 0.6) continue
+      if (b.y < a.y - 0.5) up++
+      const wrong = (b.y < a.y - 0.5 && !b.back) || (b.y > a.y + 0.5 && b.back)
+      late[name] = wrong ? (late[name] ?? 0) + b.t - a.t : 0
+      if (late[name] > 60) { check(false, `${name} walks ${b.y < a.y ? 'up with the face' : 'down with the back'} to us at ${Math.round(b.x)},${Math.round(b.y)}`); break }
+      check(Math.hypot(b.x - a.x, b.y - a.y) < 20 + 0.6 * (b.t - a.t), `${name} jumps at ${Math.round(b.x)},${Math.round(b.y)}`)
+    }
+    check(up > 20, `coffee: only ${up} pictures of someone walking up`)
+    await p.close()
+  }
+
+  /** The manager: a bubble that can be read, at every width and with the longest answer. */
+  const manager = async (theme, width) => {
+    const p = await open(theme, width)
+    const o = office()
+    const runs = [o.run('r1', 'code-fixer', 'Fix the sign-out leftovers'), o.run('r2', 'qa-tester', 'Check the sign-out'), o.run('r3', 'data-analyst', 'Count', { messages: [{ at: NOW, to: 'flutter-architect' }] }), o.run('r4', 'flutter-architect', 'Draw')]
+    const play = async (manager, name) => {
+      o.manager = { facts: [], say: 'calm', calling: false, calls: 3, tokens: 5400, limit: 60, ...manager }
+      await send(p, o.look(0, { runs }))
+      await p.waitForTimeout(250)
+      await covered(p, `manager ${name} ${theme} ${width}`)
+      const got = await p.evaluate(() => {
+        const [say, words, fig, stage] = ['.say', '.say .words', '.fig[data-kind=manager]', '#stage'].map(q => document.querySelector(q))
+        const [b, w, s] = [say, words, stage].map(n => n.getBoundingClientRect())
+        const top = document.elementFromPoint(w.x + w.width / 2, w.y + 6)
+        return { text: words.textContent, when: say.querySelector('.when').textContent, lit: fig.dataset.lit, inside: b.left >= s.left && b.right <= s.right && b.top >= s.top && w.bottom <= b.bottom, whole: words.scrollHeight <= words.clientHeight + 1, seen: say.contains(top), below: document.querySelector('#manager').textContent, counts: document.querySelector('#counts').textContent }
+      })
+      check(got.inside && got.seen, `manager ${name} ${width}: the bubble is cut or covered`)
+      check(/4 working/.test(got.counts), `manager: counted as an agent: ${got.counts}`)
+      await p.screenshot({ path: `${T}/s-14-manager-${name}-${theme}-${width}.png`, fullPage: true })
+      return got
+    }
+    let g = await play({}, 'calm')
+    same('manager calm', [g.text, g.when, g.lit, g.whole], ['Nobody waits for you, and no agent is silent or failed.', 'now', 'off', true])
+    const facts = [{ kind: 'waits', repo: 'shop-app', who: 'Ship the release', needs: 'a permission' }, { kind: 'silent', repo: 'site', who: 'fixer', task: 'Mend the menu', since: Date.now() - 12 * 60e3 }, { kind: 'lost', repo: 'site', who: 'writer', task: 'Texts', since: Date.now() }]
+    g = await play({ facts, say: 'facts', calling: true }, 'facts')
+    check(g.lit === 'on' && /And 1 more\.$/.test(g.text) && /site: writer did not finish “Texts”/.test(g.below), `manager facts: ${JSON.stringify(g)}`)
+    const long = `${'In shop-app two agents may be on the same job, the check of the sign-out. '.repeat(5)}`.slice(0, 299) + '…'
+    g = await play({ say: 'word', word: { text: long, at: Date.now() - 4 * 60e3 } }, 'long')
+    check(g.when === '4 min ago' && g.below.includes(long) && /3 of 60 questions/.test(g.below), `manager long: ${JSON.stringify(g)}`)
+    o.manager = undefined
+    await send(p, o.look(0, { runs }))
+    await settled(p)
+    same('manager switched off', await p.evaluate(() => [document.querySelectorAll('.say, .fig[data-kind=manager]').length, document.querySelector('#manager').hidden]), [0, true])
+    await p.close()
+  }
+
   /** The repositories with an open tab on this computer, whatever they are. */
   const real = async (theme, n, width) => {
     const reader = new OfficeReader()
     const repo = reader.snapshot().repos.filter(r => r.tabs)[n]
     if (!repo) return console.log(`no open tab for picture ${n + 1} of a real office`)
     const p = await open(theme, width)
-    await send(p, buildOffice(reader.snapshot({ pick: repo.key }), {}))
+    await send(p, buildOffice({ ...reader.snapshot({ pick: repo.key }), manager: new Manager({ dir: `${T}/no-calls` }).look(reader.everyone(), { limit: 0 }) }, {}))
     await p.waitForTimeout(400)
     same('everyone has a phone', (await see(p)).without, 0)
     await shot(p, `real-${theme}-${repo.label.replace(/[^\w-]/g, '')}`)
@@ -302,7 +411,8 @@ function office(repo = 'shop-app') {
   const scenes = {
     calls: () => [calls('dark', 960), calls('light', 1240)],
     back: () => [lookBack('dark', 960), lookBack('light', 860)],
-    coffee: () => [coffee('dark'), coffee('light'), tabs()],
+    coffee: () => [coffee('dark'), coffee('light'), tabs(), fetch('dark'), fetch('light')],
+    manager: () => [manager('dark', 900), manager('light', 560), manager('light', 1240)],
     huddle: () => [huddle('dark', 960), huddle('light', 860, true)],
     real: () => [real('light', 0, 1000), real('dark', 1, 900)],
   }

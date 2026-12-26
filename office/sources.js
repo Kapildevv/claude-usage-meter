@@ -22,6 +22,7 @@ const COMMAND_MAX = 30 * 60_000 // a command: of 40,126 real ones the slowest an
 const COMMANDS = new Set(['Bash', 'PowerShell'])
 const ODD = 15_000 // unreadable for this long: not half written, but a shape this file does not know
 const WOKEN = 5000 // written this long after its finished mark: a message woke it again
+const LOST = 30 * 60_000 // how long the manager is told of an agent that did not finish
 const RECENT = 120_000 // how long an ended run stays among the runs: its report, the huddle after a set of jobs, its pay
 const ROSTER_TTL = 10_000
 const ROSTER_MAX = 400
@@ -138,13 +139,14 @@ function parseTabTail(text, cut = false) {
     const content = rec.message?.content
     const at = Date.parse(rec.timestamp) || 0
     if (rec.type === 'assistant') {
-      for (const b of Array.isArray(content) ? content : []) if (b?.name === 'TaskStop' && typeof b.input?.task_id === 'string') ended.set(b.input.task_id, { at, ok: false })
+      for (const b of Array.isArray(content) ? content : []) if (b?.name === 'TaskStop' && typeof b.input?.task_id === 'string') ended.set(b.input.task_id, { at, ok: false, halted: true })
     } else if (rec.type === 'user') {
       if (typeof rec.toolUseResult?.agentId === 'string') started.set(rec.toolUseResult.agentId, at)
       const note = textOf(content)
       const id = /<task-notification>[\s\S]*?<task-id>([\w-]{1,80})<\/task-id>/.exec(note)?.[1]
       const status = /<status>(\w{1,30})<\/status>/.exec(note)?.[1]
-      if (id && status && status !== 'running') ended.set(id, { at, ok: status === 'completed' })
+      // Stopped by its tab, whatever is recorded after that: nobody has to be told.
+      if (id && status && status !== 'running') ended.set(id, { at, ok: status === 'completed', halted: ended.get(id)?.halted || !['completed', 'failed'].includes(status) })
     }
   }
   return { ended, started }
@@ -332,14 +334,16 @@ class OfficeReader {
           // A cut tail can be one long tool result: nothing to read there, yet nothing wrong.
           if (maybe && !info.known && st.size <= TAIL) odd.add(file)
           const state = maybe ? runState({ ...base, open: info.open, interrupted: info.interrupted }, now) : runState(base, now)
+          // It failed or vanished; nobody stopped it, and its tab was not closed.
+          const lost = state === 'stopped' && (base.ended ? !base.ended.ok && !base.ended.halted : !info.interrupted && st.mtimeMs >= tab.startedAt) ? { lost: true } : {}
           if (state !== 'working') {
             if (!(lastJobs[meta.type]?.at > st.mtimeMs)) lastJobs[meta.type] = { label: meta.label, at: st.mtimeMs }
             if (now - st.mtimeMs > RECENT) {
-              old.push({ file, st, run: { id, type: meta.type, label: meta.label, tab: tab.id, state } })
+              old.push({ file, st, run: { id, type: meta.type, label: meta.label, tab: tab.id, state, ...lost } })
               continue
             }
           }
-          const run = { id, type: meta.type, name: meta.name, label: meta.label, tab: tab.id, state, startedAt: this.startOf(file, st), wroteAt: st.mtimeMs, tool: info.tool, messages: info.messages }
+          const run = { id, type: meta.type, name: meta.name, label: meta.label, tab: tab.id, state, startedAt: this.startOf(file, st), wroteAt: st.mtimeMs, tool: info.tool, messages: info.messages, ...lost }
           if (state !== 'working') run.endedAt = st.mtimeMs
           out.push(run)
         } catch {
@@ -391,6 +395,28 @@ class OfficeReader {
       }
     }
     return out
+  }
+
+  /**
+   * Every repository with an open tab, for the manager (manager.js): its tabs, its agents at work, and those that ended without
+   * finishing a short while ago. What `snapshot` counts as unreadable is not touched.
+   */
+  everyone() {
+    const offices = new Map()
+    for (const s of readSessions(this.home, this.alive)) {
+      const root = this.repo(s.cwd)
+      const key = keyOf(root)
+      if (!offices.has(key)) offices.set(key, { key, label: path.basename(root) || root, tabs: [], runs: [] })
+      const { tabs, runs } = offices.get(key)
+      const file = this.transcript(s)
+      const [now, old] = [[], []]
+      this.runs(s, path.join(file.slice(0, -'.jsonl'.length), 'subagents'), now, old, {}, this.tells(file), new Set())
+      tabs.push({ id: s.id, title: tabFacts(file).title ?? s.name, status: s.status, waitingFor: s.waitingFor })
+      const ended = old.filter(o => o.run.lost && this.now() - o.st.mtimeMs <= LOST).map(o => ({ ...o.run, wroteAt: o.st.mtimeMs }))
+      runs.push(...now.filter(r => r.state === 'working' || r.lost), ...ended)
+    }
+    for (const o of offices.values()) o.runs.sort((a, b) => (a.id < b.id ? -1 : 1))
+    return [...offices.values()].sort((a, b) => a.label.localeCompare(b.label))
   }
 
   /**

@@ -213,6 +213,9 @@ function buildOffice(snap, memory = {}) {
   // HR is in every office, for show: Claude Code knows no such agent, so it is in no count.
   figures.push({ key: 'hr', kind: 'hr', name: 'HR', place: 'payroll', seat: 0, state: figures.some(f => f.paid) ? 'working' : 'idle' })
 
+  // The office manager watches all repositories, so it is one of nobody's agents (manager.js says what it knows).
+  if (snap.manager) figures.push({ key: 'manager', kind: 'manager', name: 'Manager', place: 'manager', seat: 0, state: snap.manager.calling ? 'working' : 'idle' })
+
   const desks = Math.max(MIN_DESKS, ...[...memory.desks.values()].map(d => d + 1))
   const plates = Array(desks).fill('')
   for (const f of people) plates[f.desk] = f.name
@@ -266,6 +269,7 @@ function buildOffice(snap, memory = {}) {
     desks,
     plates,
     seats,
+    manager: snap.manager,
     hidden: staff.length - shown.length,
     counts: { working: working.length, idle: staff.length - people.filter(f => f.state === 'working').length, waiting: states.filter(t => t.state === 'waiting').length, tabs: tabs.length },
     review: review && { at: review.over, jobs: review.jobs.length, done: review.jobs.filter(r => r.state === 'done').length, gaps: review.jobs.filter(r => r.state !== 'done').map(r => ({ name: r.type, task: r.label || r.type })) },
@@ -280,4 +284,4 @@ function buildOffice(snap, memory = {}) {
   }
 }
 
-module.exports = { BREAK, HUDDLE, MAX_STAFF, MEET, MIN_DESKS, PAY, buildOffice }
+module.exports = { BREAK, HUDDLE, MAX_STAFF, MEET, MIN_DESKS, PAY, WAITS, buildOffice }

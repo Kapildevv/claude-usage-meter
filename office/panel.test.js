@@ -33,7 +33,7 @@ function fakeEditor(settings = {}) {
           visible: true,
           reveal: () => (seen.revealed = true),
           dispose: () => panel.closed?.(),
-          onDidChangeViewState: () => gone,
+          onDidChangeViewState: run => ((panel.shift = visible => ((panel.visible = visible), run())), gone),
           onDidDispose: run => ((panel.closed = run), gone),
           webview: {
             cspSource: 'vscode-resource:',
@@ -61,7 +61,9 @@ test('the Office tab: opens, draws, and obeys only two words from its page', () 
   const context = { extensionUri: { path: '/ext' }, subscriptions: [] }
   let reads = []
   let broken = false
+  let everyone = 0
   const reader = {
+    everyone: () => (everyone++, ['offices']),
     snapshot(opts) {
       reads.push(opts)
       if (broken) throw new Error('disk gone')
@@ -71,9 +73,17 @@ test('the Office tab: opens, draws, and obeys only two words from its page', () 
   try {
     const looks = []
     const huddle = { look: (set, opts) => (looks.push([set?.over, opts.limit, typeof opts.story]), { state: 'off' }) }
-    require('./panel.js').register(context, { reader, huddle })
+    const orders = []
+    const manager = { look: (offices, opts) => (orders.push([offices, opts.limit]), { facts: [], say: 'calm', calling: true, calls: 0, tokens: 0, limit: opts.limit }) }
+    const watched = []
+    const follow = look => {
+      const w = { look, closed: false, close: () => (w.closed = true) }
+      watched.push(w)
+      return w
+    }
+    require('./panel.js').register(context, { reader, huddle, manager, follow })
     assert.deepEqual([seen.items[0].id, seen.items[0].command, seen.items[0].shown], ['claudeUsageMeter.office', 'claudeUsageMeter.showOffice', true])
-    assert.deepEqual(reads, []) // nothing is read until the tab is open
+    assert.deepEqual([reads, watched], [[], []]) // nothing is read or watched until the tab is open
     settings.officeItem = false
     seen.configured({ affectsConfiguration: () => true })
     assert.equal(seen.items[0].shown, false)
@@ -104,6 +114,30 @@ test('the Office tab: opens, draws, and obeys only two words from its page', () 
     panel.say({ type: 'ready' })
     assert.equal(looks.at(-1)[1], 100)
 
+    // The manager: beside the CEO in the picture, asked about all repositories at most once a second, within its own limit.
+    const model = seen.posted[0].model
+    assert.deepEqual([model.manager.say, model.figures.find(f => f.key === 'manager').state], ['calm', 'working'])
+    assert.deepEqual([orders[0], everyone], [[['offices'], 60], 1])
+    settings.officeManagerPerDay = 9999
+    panel.say({ type: 'ready' })
+    assert.equal(orders.at(-1)[1], 200)
+    settings.officeManager = false
+    const asked = orders.length
+    panel.say({ type: 'ready' })
+    assert.deepEqual([orders.length, seen.posted.at(-1).model.manager, seen.posted.at(-1).model.figures.some(f => f.key === 'manager')], [asked, undefined, false])
+
+    // A file changed: a look at once. Hidden: no watching. Shown again: a look, and watching again.
+    const before = reads.length
+    watched[0].look()
+    assert.equal(reads.length, before + 1)
+    panel.shift(false)
+    assert.deepEqual([watched.length, watched[0].closed, reads.length], [1, true, before + 1])
+    panel.shift(true)
+    assert.deepEqual([watched.length, watched[1].closed, reads.length], [2, false, before + 2])
+    panel.shift(true) // moved to another column
+    assert.equal(watched.length, 2)
+    seen.watched = watched
+
     broken = true
     panel.say({ type: 'ready' })
     assert.deepEqual(seen.posted.at(-1), { type: 'error', message: 'disk gone' })
@@ -113,11 +147,17 @@ test('the Office tab: opens, draws, and obeys only two words from its page', () 
   } finally {
     Module._load = load
     for (const d of context.subscriptions) d.dispose() // also closes the tab; a timer left running would hang this file
+    assert.ok(seen.watched?.every(w => w.closed))
   }
 })
 
-test('what a huddle may cost is the user\'s own setting: a repository cannot raise it', () => {
+test('what a huddle and the manager may cost is the user\'s own setting: a repository cannot raise it', () => {
   const props = require('../package.json').contributes.configuration.properties
-  const p = (Array.isArray(props) ? Object.assign({}, ...props) : props)['claudeUsageMeter.officeHuddlesPerDay']
-  assert.deepEqual([p.scope, p.default, p.minimum, p.maximum], ['application', 20, 0, 100])
+  const of = name => {
+    const p = (Array.isArray(props) ? Object.assign({}, ...props) : props)[`claudeUsageMeter.${name}`]
+    return [p.scope, p.default, p.minimum, p.maximum]
+  }
+  assert.deepEqual(of('officeHuddlesPerDay'), ['application', 20, 0, 100])
+  assert.deepEqual(of('officeManagerPerDay'), ['application', 60, 0, 200])
+  assert.deepEqual(of('officeManager'), ['application', true, undefined, undefined])
 })
