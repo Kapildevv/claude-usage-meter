@@ -1,0 +1,60 @@
+# Office tab: design (26 Dec 2026)
+
+**Why.** See at a glance which agents of a repository are working, which are idle and which tab needs you,
+drawn as an office you can watch. The owner sketched the floor plan and left the rest open.
+
+**Goals.** Live, works in VS Code and Antigravity IDE. Drawing it uses no tokens (files only, no hook). One exception since 0.9.0, asked for by the
+owner ("add judgement to it, but controlled token usage", 26 Dec 2026): one short question to Claude after a set of jobs.
+**Not goals.** Controlling agents, showing prompts or message text, agents of other tools (Gemini, Codex).
+**Would make it a failure.** A figure shown working when its agent is dead, or idle during a long command.
+
+## Approaches
+1. **A tab in this extension (chosen).** The session reader, page policy and tab lifecycle exist and are tested.
+2. A separate extension: the same reader twice, two things to update.
+3. Hooks that push events: instant, but every repository's settings change and every tool call pays for it.
+
+## The floor
+| Place | Who |
+|---|---|
+| CEO office | one CEO for all open Claude tabs of the repository (owner, 26 Dec 2026: "I do not want more than one ceo at a time even if more than 1 tab is open"); raised hand and amber "!" when any of them waits for you, green dot when any works. The tabs are in its tooltip, those that wait also at the top of the page |
+| Cafeteria | up to four idle agents at a time, one going and one coming back each minute; for show, no data behind it |
+| Meeting room | huddles only. The biggest room, a chair for everyone (owner, 26 Dec 2026); it grows for helpers and never shrinks, or everything below would jump. A huddle is: two or more jobs of one tab given within 2 s of each other, two or more reports within 2 s, or the look back on a set of jobs. The CEO joins, unless the tab that gave the jobs waits for the user |
+| HR | a small room in the corner at the bottom right, against two walls, in the place of the last desk (owner, 26 Dec 2026: "no one has to walk out for salary"; "attach it to a wall, so that there is more space for other agents"). After its report, or after the look back, an agent is called by HR for 7 s, is paid and shows two seconds of joy, once per finished job; only those being paid are happy. HR has four on the line at once; the others wait at their desk; a failed or stopped one is not paid. For show: HR is no agent and in no count |
+| Work stations | the repository's own agents (`.claude/agents/**/*.md`) at their own desks, working or idle; helpers take the lowest free one |
+| Gate | helpers (not in `.claude/agents`) come in and leave here |
+
+Everyone wears a **dot**: green while actively working, red otherwise (owner, 26 Dec 2026, after seeing the first pictures, in
+which every idle agent stood in the cafeteria and the shirt carried the state).
+
+A **cloud** over a figure marks a recorded exchange only: job given, report handed back, message sent (tab to agent, agent to
+tab, agent to agent). It stays about 10 seconds.
+
+**Phones** (owner, 26 Dec 2026). Whoever is not in the meeting room together talks by phone, from the desk. Agents that talk to each other
+form one call: the same digit on each phone, a dotted line, a colour. Three or more linked by messages are one call. A call keeps its digit until it
+ends. With the CEO there is no line and no digit: "CEO" stands beside the agent. The lines run through the strips
+over the heads and the gaps between desks, so they cross no face, desk or name (tested for every pair of seats).
+
+**Sets of jobs and the look back.** Jobs a tab gives out within 2 s of each other are a set, over when the last of them ends. Jobs given one by one
+are looked back on together once nobody of that tab is at work. (The first rule was only "nobody at work": one repository, with one
+agent busy for 7 hours, would have had no huddle all day.) Ten seconds after the end everyone who had one of them, and has no new job, meets the
+CEO for 20 s; helpers that had left come in again, 12 at most.
+
+**The question about the gaps** (`office/huddle.js`). One call of `claude -p` with Haiku, no tools, no settings, no saved session. It gets, for
+12 jobs at most, the start and end of what was asked and of the report (`SubagentHandback`, which 991 of 1,039 records have), 12,000 characters
+together. Measured on two real sets: 5,300 and 5,600 tokens, 3 s, the gaps right in kind and in plain words. The rules that keep it cheap:
+- one file per set in `~/.claude/usage-meter/huddles/`, created with "fail if it exists": one call however many windows are open
+- at most `officeHuddlesPerDay` a day (default 20; the user's own setting, a repository cannot raise it), 5 minutes between two calls
+- only for a set that ended less than 15 minutes ago, only while the tab is visible; a failed call is counted and not repeated
+- `robot/sources.js` leaves sessions in that folder out, or the call would count as an open tab
+
+## Working or not
+Measured with this rule on 1,087 agent records on 26 Dec 2026: 81 had no `finished` mark; it found 6 at work and 75 dead.
+An agent works when its tab's process is alive, it wrote something since that process started, it has not finished
+(or was woken after it), its tab did not record its end, it was not interrupted, and it either wrote in the last 5 minutes
+or is inside a tool call younger than 60 minutes (30 for a command: of 40,126 on this computer 37 were
+answered after more than 12 minutes and the last after 28.8, waiting included, although Claude Code's limit is 10). The 6 had written within the last 3 minutes; the 75 had been silent for hours.
+
+## Limits
+- The files are Claude Code's own and undocumented; an update can change them. Agent records that cannot be read are counted and said on the page.
+- An agent that vanishes unrecorded inside a command can stay green for 30 minutes, inside another tool for 60, or until its tab closes.
+- At most 24 of a repository's agents get a figure (those at work first); the rest are a count.

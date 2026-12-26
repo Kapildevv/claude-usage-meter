@@ -1,8 +1,8 @@
 {
   "name": "claude-usage-meter",
   "displayName": "Claude Usage Meter",
-  "description": "Your Claude plan limits (5-hour, weekly and per-model weeks) in the status bar, with a Plan tab for what each Claude Code session spends them on: prompts, steps, agents, tokens and unused plugins. A Robot tab shows every open Claude Code tab at once: which are marked waiting, how full each one is, and uncommitted files per repository.",
-  "version": "0.6.1",
+  "description": "Your Claude plan limits (5-hour, weekly and per-model weeks) in the status bar, with a Plan tab for what each Claude Code session spends them on: prompts, steps, agents, tokens and unused plugins. A Robot tab shows every open Claude Code tab at once: which are marked waiting, how full each one is, and uncommitted files per repository. An Office tab draws this repository's agents at work, idle, or talking to each other.",
+  "version": "0.9.1",
   "publisher": "kapildevv",
   "icon": "media/icon.png",
   "galleryBanner": {
@@ -20,7 +20,8 @@
   "activationEvents": [
     "onStartupFinished",
     "onWebviewPanel:claudePlanProgress",
-    "onWebviewPanel:claudeRobot"
+    "onWebviewPanel:claudeRobot",
+    "onWebviewPanel:claudeOffice"
   ],
   "main": "./extension.js",
   "contributes": {
@@ -36,6 +37,12 @@
         "title": "Show Robot Dashboard",
         "category": "Claude",
         "icon": "$(hubot)"
+      },
+      {
+        "command": "claudeUsageMeter.showOffice",
+        "title": "Show Agent Office",
+        "category": "Claude",
+        "icon": "$(organization)"
       }
     ],
     "configuration": {
@@ -50,6 +57,19 @@
           "type": "boolean",
           "default": true,
           "description": "Show the Robot status bar item: Claude Code tabs working of tabs open (2/10), with a bell and a count when Claude Code marks a tab as waiting or a tab is almost full. Click it for the Robot tab."
+        },
+        "claudeUsageMeter.officeItem": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the Office icon in the status bar. Click it for the Office tab: this repository's agents at work (green), idle (red), and the tabs waiting for you (amber)."
+        },
+        "claudeUsageMeter.officeHuddlesPerDay": {
+          "type": "integer",
+          "default": 20,
+          "minimum": 0,
+          "maximum": 100,
+          "scope": "application",
+          "description": "Office tab: how many times a day, at most, Claude (Haiku) is asked about the gaps after a set of agent jobs is over. One question uses about 6,000 tokens of your plan. 0 switches it off."
         },
         "claudeUsageMeter.notify.style": {
           "type": "string",

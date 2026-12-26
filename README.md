@@ -89,6 +89,39 @@ one session, the Robot tab shows every Claude Code tab open on this computer, in
 
 The Robot tab only reads. It cannot stage, commit, run a command, or focus, message or close a tab.
 
+## Office tab
+
+Click the building icon in the status bar, or run **Claude: Show Agent Office**. It draws the agents of the repository you
+have open as an office, and keeps it live:
+
+| Place | Who is there |
+|---|---|
+| **CEO** | one CEO for all open Claude Code tabs of this repository, however many; a raised hand and an amber **!** while any of them waits for you, a green dot while any of them works. Hover it for the tabs |
+| **Cafeteria** | a few idle agents having a coffee; who goes changes every minute and is only for show |
+| **Meeting room** | a huddle: several agents given jobs at once, or handing back their reports at once, and the team looking back when a set of jobs is over. The CEO joins them. There is a chair for everyone |
+| **HR** | a small room in the corner. HR calls each agent after a finished job and pays it, which makes it happy for two seconds; only for show, and HR is in no count |
+| **Work stations** | the repository's own agents (`.claude/agents`), each at its own desk, working or idle, and helpers at work |
+| **Gate** | helpers that are not the repository's own agents come in and leave here |
+
+- **The dot** on every figure: green while it is actively working, red when it is not.
+- **Phones.** Everyone has one, so nobody leaves the desk for a talk between two. A cloud over a figure means it is talking.
+  - On the phone with the CEO: **CEO** stands beside the agent.
+  - Two or more others on one call: the same **number** on each phone, and a dotted line between them.
+  - A call is only drawn for a job, a report or a message Claude Code recorded in the last 10 seconds. HR's calls are for show.
+- **The last huddle.** A set of jobs is two or more jobs a tab gave out at the same time. (Jobs given one by one count as
+  a set once nobody of that tab is at work.) When the last one ends, everyone who had one meets the CEO, and below the picture stands which jobs did not finish and what gaps Claude sees in the reports.
+- Hover a figure for its job, what it is doing and for how long. The same is in words below the picture.
+- Pick another repository at the top. Every repository with an open Claude Code tab is on the list, worktrees included.
+- **Tokens.** Drawing the office uses none: it reads files, every 2 seconds, and only while the tab is visible. The gaps are the one
+  exception: one question to Claude (Haiku) for each set of jobs, about 6,000 tokens. At most 20 a day and one in five minutes, over
+  all windows together, and only while the Office tab is visible. Change the number, or switch it off with 0, in
+  `claudeUsageMeter.officeHuddlesPerDay`. Claude reads the jobs and the reports, not the work itself, so it can be wrong.
+
+It shows Claude Code agents only, in VS Code and in Antigravity IDE. An agent that vanishes in the middle of a command can stay
+green for up to 30 minutes, one that vanishes while waiting for something else for up to an hour; closing its tab ends both.
+Of a very large team, 24 agents are drawn and the rest are counted. If Claude Code changes how it keeps its records, the tab
+says that the picture may be wrong.
+
 ## Notices
 
 When agents finish or fail, a checklist step is ticked, or Claude finishes a turn, the extension tells you
@@ -103,6 +136,8 @@ stacks. Change it with `claudeUsageMeter.notify.style`.
 |---|---|---|
 | `claudeUsageMeter.stepItem` | `true` | Shows the step item while Claude works. |
 | `claudeUsageMeter.robotItem` | `true` | Shows the Robot item: tabs working of tabs open. |
+| `claudeUsageMeter.officeItem` | `true` | Shows the Office icon. |
+| `claudeUsageMeter.officeHuddlesPerDay` | `20` | How many sets of jobs a day Claude is asked about, at most (0 to 100). `0` switches it off. |
 | `claudeUsageMeter.notify.style` | `statusBar` | How notices appear:<br>• `statusBar`: one line, replaced by the next<br>• `popup`: one popup at a time, the rest go to the status bar line<br>• `off`: no notices |
 | `claudeUsageMeter.notify.agentFinished` | `true` | Includes finished agents in notices. |
 | `claudeUsageMeter.notify.agentFailed` | `true` | Includes failed agents in notices. |
@@ -115,6 +150,7 @@ stacks. Change it with `claudeUsageMeter.notify.style`.
 |---|---|
 | **Claude: Show Plan Progress** | Opens the Plan tab. |
 | **Claude: Show Robot Dashboard** | Opens the Robot tab. |
+| **Claude: Show Agent Office** | Opens the Office tab. |
 
 ## Where the numbers come from
 
@@ -131,11 +167,19 @@ stacks. Change it with `claudeUsageMeter.notify.style`.
   each one's transcript (title, context size, model) and `git status` of each folder a session works in.
   It keeps the titles Claude Code gave the tabs, folder and branch names and counts only (never what you typed), and runs `git status` at most every 30 seconds per
   repository, and only while the tab is visible.
+- **The Office tab** reads the same list of sessions, the headers of the repository's agent files (`.claude/agents`), and each
+  agent's small record beside its transcript, with the last 128 KB of the transcript while the agent is unfinished, and the last 256 KB of each open tab's transcript for how its agents ended. It keeps
+  agent names, their short job labels, tool names and times: no prompts, commands, file names or message text. For the question about
+  a set of jobs it reads what each agent was asked and its last report.
 
 ## Privacy
 
 Your sign-in token is sent only to `api.anthropic.com`, in the same request Claude Code makes for `/usage`.
 It is never logged or stored by the extension, and never sent to the Plan tab.
+
+After a set of agent jobs is over, the Office tab sends parts of those jobs and of their reports (12,000 characters at most) to
+Claude, through the `claude` command and your own Claude Code sign-in: the same place they came from. The answers are kept for a
+week in `~/.claude/usage-meter/huddles/`. Set `claudeUsageMeter.officeHuddlesPerDay` to `0` to send nothing.
 
 Everything else is read from files on your machine, and nothing is sent anywhere else.
 

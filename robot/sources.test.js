@@ -66,7 +66,7 @@ test('sessions: whitelisted fields of live, well-formed records only', () => {
   fs.writeFileSync(path.join(dir, 'sessions', 'junk.json'), '{ not json')
   fs.writeFileSync(path.join(dir, 'sessions', '105.key'), 'secret')
   const got = readSessions(dir, pid => pid !== 102)
-  assert.deepEqual(got, [{ id: ID, cwd: path.join(dir, 'work'), name: 'work-1a', status: 'waiting', waitingFor: '', last: 9 }])
+  assert.deepEqual(got, [{ id: ID, cwd: path.join(dir, 'work'), name: 'work-1a', status: 'waiting', waitingFor: '', last: 9, startedAt: 5 }])
   assert.deepEqual(readSessions(path.join(dir, 'missing')), [])
 })
 
@@ -190,4 +190,13 @@ test('the reader: one status per repository, re-read after 30 s, no process at a
   now += 1_000
   await quiet.snapshot()
   assert.equal(git.calls.filter(a => a[2] === 'status').length, 2)
+})
+
+test('the short calls this extension makes itself are not tabs', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'own-'))
+  fs.mkdirSync(path.join(dir, 'sessions'))
+  const rec = (pid, cwd) => fs.writeFileSync(path.join(dir, 'sessions', `${pid}.json`), JSON.stringify({ pid, sessionId: `00000000-0000-4000-8000-0000000000${pid}`, cwd, status: 'busy', startedAt: 1 }))
+  rec(11, path.join(dir, 'work'))
+  rec(12, path.join(dir, 'usage-meter', 'huddles'))
+  assert.deepEqual(readSessions(dir, () => true).map(s => s.cwd), [path.join(dir, 'work')])
 })

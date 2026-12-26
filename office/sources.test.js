@@ -1,0 +1,243 @@
+'use strict'
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('fs')
+const os = require('os')
+const path = require('path')
+const { OfficeReader, parseAgentFile, parseRunTail, repoOf, runState } = require('./sources.js')
+const { transcriptFor } = require('../robot/sources.js')
+
+const MIN = 60_000
+const NOW = Date.parse('2026-12-26T12:00:00Z')
+const SID = 'aaaaaaaa-1111-2222-3333-444444444444'
+const iso = ms => new Date(ms).toISOString()
+const line = rec => JSON.stringify(rec)
+const says = (at, ...content) => line({ type: 'assistant', timestamp: iso(at), message: { content } })
+const use = (id, name, input = {}) => ({ type: 'tool_use', id, name, input })
+const result = (at, id) => line({ type: 'user', timestamp: iso(at), message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } })
+const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'office-'))
+function put(file, text, at) {
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, text)
+  if (at) fs.utimesSync(file, at / 1000, at / 1000)
+}
+
+test('an agent file: name, about and whether it leads; text without a name is not an agent', () => {
+  assert.deepEqual(parseAgentFile('---\nname: ceo\ndescription: "Runs the build: all of it"\ntools: Agent(fixer, qa), Read\n---\nbody'), { name: 'ceo', about: 'Runs the build: all of it', lead: true })
+  assert.deepEqual(parseAgentFile('\uFEFF---\r\nname: fixer\r\ndescription: >\r\n  Fixes what\r\n  reviews find\r\ntools:\r\n  - Read\r\n---\r\n'), { name: 'fixer', about: 'Fixes what reviews find', lead: false })
+  assert.equal(parseAgentFile('---\nname: boss\ntools:\n  - Agent\n---\n').lead, true)
+  assert.equal(parseAgentFile('---\nname: study-ceo\n---\n').lead, true)
+  assert.equal(parseAgentFile('---\nname: product-manager\ntools: Read\n---\n').lead, false)
+  assert.equal(parseAgentFile('# Notes\nname: not-an-agent'), undefined)
+  assert.equal(parseAgentFile('---\ndescription: no name\n---\n'), undefined)
+})
+
+test('a run tail: the tool still open, and closed once its result is in', () => {
+  const open = parseRunTail([says(NOW - 9000, use('t1', 'Read')), result(NOW - 8000, 't1'), says(NOW - 7000, use('t2', 'Bash'))].join('\n'))
+  assert.equal(open.open, 'Bash')
+  assert.equal(open.tool, 'Bash')
+  // Two calls at once: the first result does not close the second.
+  const two = parseRunTail([says(NOW, use('t1', 'Read'), use('t2', 'Bash')), result(NOW, 't2')].join('\n'))
+  assert.equal(two.open, 'Read')
+  assert.equal(parseRunTail([says(NOW, use('t1', 'Read')), result(NOW, 't1')].join('\n')).open, undefined)
+})
+
+test('a run tail: messages both ways with their time, never their text', () => {
+  const t = parseRunTail(
+    [
+      line({ type: 'user', timestamp: iso(NOW - 5000), isMeta: true, origin: { kind: 'coordinator' }, message: { content: 'The coordinator sent a message: secret' } }),
+      line({ type: 'user', timestamp: iso(NOW - 4000), message: { content: '<teammate-message teammate_id="reader" color="blue">secret</teammate-message>' } }),
+      says(NOW - 3000, use('m1', 'SendMessage', { to: 'fixer', summary: 'secret', message: 'secret' })),
+      line({ type: 'user', timestamp: iso(NOW - 2000), origin: { kind: 'task-notification' }, message: { content: '[SYSTEM NOTIFICATION' } }),
+      '{"type":"user","cut off',
+    ].join('\n'),
+  )
+  assert.deepEqual(t.messages, [
+    { at: NOW - 5000, from: 'main' },
+    { at: NOW - 4000, from: 'reader' },
+    { at: NOW - 3000, to: 'fixer' },
+  ])
+  assert.doesNotMatch(JSON.stringify(t), /secret/)
+})
+
+test('a run tail: an interruption is seen, and work after it clears it', () => {
+  const stop = line({ type: 'user', timestamp: iso(NOW), message: { content: [{ type: 'text', text: '[Request interrupted by user]' }] } })
+  assert.equal(parseRunTail([says(NOW, use('t', 'Bash')), stop].join('\n')).interrupted, true)
+  assert.equal(parseRunTail([stop, says(NOW, use('t', 'Bash'))].join('\n')).interrupted, false)
+})
+
+test('working or not: the cases measured on real records', () => {
+  const run = over => runState({ finished: false, wroteAt: NOW - 1000, markedAt: NOW - 30 * MIN, open: undefined, interrupted: false, ownerStart: NOW - 600 * MIN, ...over }, NOW)
+  assert.equal(run({}), 'working')
+  assert.equal(run({ finished: true, markedAt: NOW - 1000 }), 'done')
+  assert.equal(run({ finished: true, markedAt: NOW - 20 * MIN }), 'working') // woken by a message after its report
+  assert.equal(run({ wroteAt: NOW - 6 * MIN }), 'stopped') // silent, nothing open
+  assert.equal(run({ wroteAt: NOW - 11 * MIN, open: 'Bash' }), 'working') // a long test run
+  assert.equal(run({ wroteAt: NOW - 29 * MIN, open: 'Bash' }), 'working') // of 40,126 real ones the slowest answer came after 28.8 minutes
+  assert.equal(run({ wroteAt: NOW - 31 * MIN, open: 'Bash' }), 'stopped')
+  assert.equal(run({ wroteAt: NOW - 31 * MIN, open: 'PowerShell' }), 'stopped')
+  assert.equal(run({ wroteAt: NOW - 40 * MIN, open: 'Agent' }), 'working') // waiting for its own helper
+  assert.equal(run({ wroteAt: NOW - 61 * MIN, open: 'Agent' }), 'stopped')
+  // What the tab recorded about its end settles it, until the agent writes again.
+  assert.equal(run({ open: 'Bash', ended: { at: NOW, ok: false } }), 'stopped')
+  assert.equal(run({ ended: { at: NOW, ok: true } }), 'done')
+  assert.equal(run({ ended: { at: NOW - MIN, ok: true } }), 'working')
+  assert.equal(run({ interrupted: true }), 'stopped')
+  assert.equal(run({ wroteAt: NOW - 2 * MIN, open: 'Bash', ownerStart: NOW - MIN }), 'stopped') // its tab was restarted since
+})
+
+test('the repository of a folder: found upwards, and a worktree belongs to its main folder', () => {
+  const dir = temp()
+  const main = path.join(dir, 'app')
+  const wt = path.join(dir, 'app-wt')
+  fs.mkdirSync(path.join(main, '.git', 'worktrees', 'app-wt'), { recursive: true })
+  fs.mkdirSync(path.join(main, 'lib', 'deep'), { recursive: true })
+  put(path.join(wt, '.git'), `gitdir: ${path.join(main, '.git', 'worktrees', 'app-wt').replace(/\\/g, '/')}\n`)
+  fs.mkdirSync(path.join(dir, 'plain'))
+  assert.equal(repoOf(path.join(main, 'lib', 'deep')), main)
+  assert.equal(repoOf(wt), main)
+  assert.equal(repoOf(path.join(dir, 'plain')), path.join(dir, 'plain'))
+})
+
+/** A computer with one repository, one open tab and the agents given. */
+function computer({ agents = {}, runs = [], status = 'busy', head = '', alive = () => true, extra = [] } = {}) {
+  const home = temp()
+  const root = path.join(home, 'work', 'app')
+  fs.mkdirSync(path.join(root, '.git'), { recursive: true })
+  for (const [name, text] of Object.entries(agents)) put(path.join(root, '.claude', 'agents', name), text)
+  const session = (pid, id, cwd, over = {}) => put(path.join(home, 'sessions', `${pid}.json`), JSON.stringify({ pid, sessionId: id, cwd, status, startedAt: NOW - 600 * MIN, statusUpdatedAt: NOW - MIN, ...over }))
+  session(11, SID, root)
+  for (const e of extra) session(...e)
+  const main = transcriptFor(home, root, SID)
+  put(main, `${head}${line({ type: 'ai-title', aiTitle: 'Build the app' })}\n`)
+  const sub = path.join(main.slice(0, -6), 'subagents')
+  fs.mkdirSync(sub, { recursive: true })
+  for (const r of runs) {
+    const dir = r.wf ? path.join(sub, 'workflows', r.wf) : sub
+    put(path.join(dir, `agent-${r.id}.meta.json`), JSON.stringify({ agentType: r.type, description: r.label, ...(r.finished ? { finished: true } : {}) }), r.markedAt ?? r.at)
+    put(path.join(dir, `agent-${r.id}.jsonl`), `${[line({ type: 'user', timestamp: iso(r.from), message: { content: 'secret prompt' } }), ...(r.lines ?? [])].join('\n')}\n`, r.at)
+  }
+  return { home, root, sub, reader: new OfficeReader({ home, alive, now: () => NOW }) }
+}
+
+test('a snapshot: roster, tab, runs at work and just finished; old ones only as the last job', () => {
+  const { root, reader } = computer({
+    head: `${line({ type: 'agent-setting', agentSetting: 'ceo' })}\n`,
+    agents: { 'ceo/ceo.md': '---\nname: ceo\ntools: Agent(fixer)\n---\n', 'fixer.md': '---\nname: fixer\ndescription: Fixes\n---\n', 'fixer/notes.md': 'no header' },
+    runs: [
+      { id: 'a1', type: 'fixer', label: 'Fix sign-out', from: NOW - 10 * MIN, at: NOW - 3 * MIN, lines: [says(NOW - 3 * MIN, use('t', 'Bash'))] },
+      { id: 'a2', type: 'general-purpose', label: 'Look up', finished: true, from: NOW - 9 * MIN, at: NOW - 4000 },
+      { id: 'a3', type: 'fixer', label: 'Old job', finished: true, from: NOW - 90 * MIN, at: NOW - 80 * MIN },
+      { id: 'a4', type: 'workflow-subagent', label: 'check', wf: 'wf_1', from: NOW - MIN, at: NOW - 1000 },
+    ],
+  })
+  const s = reader.snapshot({ folders: [path.join(root, 'lib')] })
+  assert.equal(s.repo.label, 'app')
+  assert.deepEqual(s.roster.map(a => [a.name, a.lead]), [['ceo', true], ['fixer', false]])
+  assert.deepEqual(s.tabs.map(t => [t.id, t.title, t.role, t.status]), [[SID, 'Build the app', 'ceo', 'busy']])
+  assert.deepEqual(s.runs.map(r => [r.id, r.type, r.state, r.tab]), [['a1', 'fixer', 'working', SID], ['a2', 'general-purpose', 'done', SID], ['a4', 'workflow-subagent', 'working', SID]])
+  const a1 = s.runs[0]
+  assert.equal(a1.label, 'Fix sign-out')
+  assert.equal(a1.tool, 'Bash')
+  assert.equal(a1.startedAt, NOW - 10 * MIN)
+  assert.deepEqual(s.lastJobs.fixer, { label: 'Old job', at: NOW - 80 * MIN })
+  // What ended longer ago, for sets of jobs: names and times only.
+  assert.deepEqual(s.past, [{ id: 'a3', type: 'fixer', label: 'Old job', tab: SID, state: 'done', startedAt: NOW - 90 * MIN, endedAt: NOW - 80 * MIN }])
+  assert.doesNotMatch(JSON.stringify(s), /secret/)
+})
+
+test('a snapshot: a closed tab has no figures, and its agents are not at work', () => {
+  const { root, reader } = computer({ alive: () => false, runs: [{ id: 'a1', type: 'x', label: 'y', from: NOW - MIN, at: NOW - 1000 }] })
+  const s = reader.snapshot({ folders: [root] })
+  assert.deepEqual([s.tabs, s.runs], [[], []])
+})
+
+test('which repository: the window\'s own first, another by choice, an unknown choice ignored', () => {
+  const other = path.join(temp(), 'other')
+  fs.mkdirSync(path.join(other, '.git'), { recursive: true })
+  const { root, reader } = computer({ extra: [[12, SID.replace(/a/g, 'b'), other]] })
+  const s = reader.snapshot({ folders: [root] })
+  assert.deepEqual(s.repos.map(r => [r.label, r.tabs]), [['app', 1], ['other', 1]])
+  assert.equal(s.repo.label, 'app')
+  assert.equal(reader.snapshot({ folders: [root], pick: s.repos[1].key }).repo.label, 'other')
+  assert.equal(reader.snapshot({ folders: [root], pick: 'C:/Windows' }).repo.label, 'app')
+  // A window without a folder shows a repository someone works in.
+  assert.equal(reader.snapshot({ folders: [] }).tabs.length, 1)
+})
+
+test('a run is read again when it grows, and an unreadable one is left out', () => {
+  const { root, sub, reader } = computer({ runs: [{ id: 'a1', type: 'x', label: 'y', from: NOW - MIN, at: NOW - 1000 }] })
+  assert.equal(reader.snapshot({ folders: [root] }).runs[0].tool, undefined)
+  const file = path.join(sub, 'agent-a1.jsonl')
+  put(file, `${fs.readFileSync(file, 'utf8')}${says(NOW, use('t', 'Grep'))}\n`, NOW)
+  put(path.join(sub, 'agent-a9.meta.json'), '{"agentType":')
+  put(path.join(sub, 'agent-a9.jsonl'), '')
+  const s = reader.snapshot({ folders: [root] })
+  assert.deepEqual(s.runs.map(r => [r.id, r.tool]), [['a1', 'Grep']])
+})
+
+test('a big roster is read a piece at a time: no look opens files for longer than its budget', () => {
+  const agents = Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`a${i}.md`, `---\nname: a${i}\n---\n`]))
+  const { home, root } = computer({ agents })
+  let clock = 0
+  // Every look at the clock costs 40 ms: with a budget of 100 ms a pass opens a few files and stops.
+  const reader = new OfficeReader({ home, alive: () => true, now: () => NOW, tick: () => (clock += 40), budget: 100 })
+  const sizes = []
+  for (let i = 0; i < 6; i++) sizes.push(reader.snapshot({ folders: [root] }).roster.length)
+  assert.ok(sizes[0] > 0 && sizes[0] < 6, `first pass read ${sizes[0]}`)
+  assert.equal(sizes[5], 6)
+})
+
+const ended = (at, id, status) => line({ type: 'user', timestamp: iso(at), message: { content: `<task-notification>\n<task-id>${id}</task-id>\n<status>${status}</status>\n<summary>secret</summary>` } })
+
+test('an agent that failed or was stopped goes idle at once, from what its tab recorded', () => {
+  const at = NOW - 30_000
+  const busy = id => ({ id, type: 'x', label: id, from: NOW - 9 * MIN, at, lines: [says(at, use('t', 'Bash'))] })
+  const { root, reader } = computer({
+    head: `${[ended(NOW - 20_000, 'a1', 'failed'), says(NOW - 20_000, use('s', 'TaskStop', { task_id: 'a2' })), ended(NOW - 5 * MIN, 'a3', 'completed'), ended(NOW, 'a4', 'running')].join('\n')}\n`,
+    runs: ['a1', 'a2', 'a3', 'a4', 'a5'].map(busy),
+  })
+  const s = reader.snapshot({ folders: [root] })
+  assert.deepEqual(s.runs.map(r => [r.id, r.state]), [['a1', 'stopped'], ['a2', 'stopped'], ['a3', 'working'], ['a4', 'working'], ['a5', 'working']])
+  assert.doesNotMatch(JSON.stringify(s), /secret/)
+})
+
+test('files in a shape it does not know are counted, once they stay that way', () => {
+  const started = id => line({ type: 'user', timestamp: iso(NOW), message: { content: [{ type: 'tool_result', tool_use_id: 't', content: 'ok' }] }, toolUseResult: { status: 'async_launched', agentId: id } })
+  const { home, root, sub } = computer({ head: `${started('a1')}\n${started('gone')}\n`, runs: [{ id: 'a1', type: 'x', label: 'y', from: NOW - MIN, at: NOW - 1000 }] })
+  put(path.join(sub, 'agent-b1.jsonl'), 'a new kind of record\n', NOW) // no .meta.json beside it
+  put(path.join(sub, 'agent-b2.jsonl'), '{"kind":"turn"}\n', NOW)
+  put(path.join(sub, 'agent-b2.meta.json'), '{"agentType":"x"}', NOW)
+  put(path.join(sub, 'agent-b3.jsonl'), 'old\n', NOW - 60 * MIN) // nobody is waiting for this one
+  let now = NOW
+  const reader = new OfficeReader({ home, alive: () => true, now: () => now })
+  assert.equal(reader.snapshot({ folders: [root] }).unreadable, 0) // it may be half written
+  now += 16_000
+  assert.equal(reader.snapshot({ folders: [root] }).unreadable, 3) // b1, b2, and 'gone', which left no file at all
+  put(path.join(sub, 'agent-b1.meta.json'), '{"agentType":"x"}', NOW)
+  put(path.join(sub, 'agent-b1.jsonl'), `${says(NOW, use('t', 'Read'))}\n`, NOW)
+  assert.equal(reader.snapshot({ folders: [root] }).unreadable, 2)
+})
+
+test('old jobs are dated a few at a time, the newest first, within the budget of a look', () => {
+  let ms = 0
+  const { root, home } = computer({ runs: Array.from({ length: 5 }, (_, i) => ({ id: `b${i}`, type: 'x', label: `job ${i}`, finished: true, from: NOW - 90 * MIN, at: NOW - (80 - i) * MIN })) })
+  const reader = new OfficeReader({ home, alive: () => true, now: () => NOW, tick: () => (ms += 10), budget: 20 })
+  const first = reader.snapshot({ folders: [root] }).past.map(r => r.id)
+  assert.ok(first.length >= 1 && first.length < 5 && first[0] === 'b4', first.join())
+  for (let i = 0; i < 5; i++) reader.snapshot({ folders: [root] })
+  assert.equal(reader.snapshot({ folders: [root] }).past.length, 5)
+})
+
+test('the story of a job, for the huddle alone: what was asked and the last report', () => {
+  const at = NOW - MIN
+  const { root, reader } = computer({ runs: [
+    { id: 'c1', type: 'x', label: 'one', finished: true, from: NOW - 9 * MIN, at, lines: [says(at, { type: 'text', text: 'on my way, and this line is long enough to look like a report of some kind' }), says(at, use('t', 'SubagentHandback', { message: 'Done. Not tested on a phone.' }))] },
+    { id: 'c2', type: 'x', label: 'two', finished: true, from: NOW - 9 * MIN, at, lines: [says(at, { type: 'text', text: 'All of it is done, and here is what I found out on the way there, in one line.' })] },
+  ] })
+  const s = reader.snapshot({ folders: [root] })
+  assert.doesNotMatch(JSON.stringify(s), /secret|Not tested|All of it/) // never in what the page gets
+  assert.deepEqual(reader.story('c1'), { asked: 'secret prompt', said: 'Done. Not tested on a phone.' })
+  assert.match(reader.story('c2').said, /^All of it is done/)
+  assert.equal(reader.story('unknown'), undefined)
+})

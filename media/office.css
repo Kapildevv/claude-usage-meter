@@ -1,0 +1,224 @@
+/* The Office tab. Loaded after plan.css. Green, red and amber come from the editor's chart colours; a state is
+   never shown by colour alone: place, pose and the words above and below the picture say it too. */
+.office {
+  /* Some themes have a salmon red and a mint green: a dot has to be red or green. */
+  --work: color-mix(in srgb, var(--vscode-charts-green, #3fb950) 45%, #2ea043);
+  --rest: color-mix(in srgb, var(--vscode-charts-red, #f14c4c) 40%, #e5261f);
+  --wait: var(--vscode-charts-yellow, #d29922);
+  --wall: color-mix(in srgb, var(--fg) 38%, var(--bg));
+  --wood: color-mix(in srgb, #a9764a 72%, var(--bg));
+  --dark: color-mix(in srgb, var(--fg) 62%, var(--bg));
+}
+.office main { max-width: 1240px; }
+.office .top { display: flex; gap: 8px 18px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+.office h1 { margin: 0; }
+.office select {
+  max-width: 320px; padding: 4px 6px; border-radius: 4px; font: inherit;
+  background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground);
+  border: 1px solid var(--vscode-dropdown-border, var(--line));
+}
+#counts { display: flex; gap: 6px 16px; flex-wrap: wrap; }
+.count { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+.count i { width: 10px; height: 10px; border-radius: 50%; background: var(--rest); }
+.count.working i { background: var(--work); }
+.count.waiting i { background: var(--wait); }
+.count.waiting { font-weight: 600; }
+#note { margin: 0 0 12px; color: var(--muted); }
+#fault { margin: 0 0 12px; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--wait); }
+
+.floorwrap { overflow-x: auto; }
+#stage { position: relative; overflow: hidden; }
+#stage svg { display: block; overflow: visible; }
+.floor, #links { position: absolute; inset: 0; }
+#links { z-index: 1; pointer-events: none; } /* over the floor; the lines keep clear of desks, faces and names */
+
+.shades { position: absolute; }
+.room { fill: color-mix(in srgb, #b08d68 26%, var(--bg)); }
+.room.ceo { fill: color-mix(in srgb, #4a78b8 30%, var(--bg)); }
+.room.cafe { fill: color-mix(in srgb, #c98d5f 26%, var(--bg)); }
+.room.hr { fill: color-mix(in srgb, #3f8fa8 30%, var(--bg)); }
+.room.meeting { fill: color-mix(in srgb, #8a6fd1 26%, var(--bg)); }
+.sign { fill: var(--fg); font-weight: 600; font-size: 12px; }
+.more { fill: var(--fg); font-size: 11px; }
+.plaster { fill: color-mix(in srgb, #8d96a5 34%, var(--bg)); }
+.cap { fill: color-mix(in srgb, #8d96a5 72%, var(--bg)); }
+.skirting { fill: color-mix(in srgb, #8d96a5 58%, var(--bg)); }
+.wood { fill: var(--wood); }
+.edge { fill: color-mix(in srgb, var(--wood) 68%, #000); }
+.stone { fill: color-mix(in srgb, #cfd5dd 80%, var(--bg)); }
+.steel { fill: #8f9baa; }
+.screen { fill: #39414d; }
+.frame { fill: color-mix(in srgb, #e6e9ee 60%, var(--bg)); }
+.bar { stroke: color-mix(in srgb, #e6e9ee 60%, var(--bg)); stroke-width: 2; }
+.pole { stroke: #6d7785; stroke-width: 2.4; fill: none; }
+.pole-fill { fill: #6d7785; }
+.chair { fill: #46566e; }
+.chair.fine { fill: #6e4630; }
+.sofa { fill: #5d7396; }
+.rug { fill: color-mix(in srgb, #8a6fd1 34%, var(--bg)); }
+.rug.line { fill: none; stroke: #fff; stroke-opacity: 0.22; }
+.mat { fill: #5b5148; }
+.leafy { fill: #4b7d5a; }
+.pot { fill: #b8694a; }
+.doorframe { fill: none; stroke: var(--wood); stroke-width: 2.5; stroke-linejoin: round; }
+
+.desk { position: absolute; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; }
+.desk.boss .label { display: none; }
+.lamp { fill: #6d7785; }
+.desk.on .lamp { fill: var(--work); }
+.desk .label, .fig .name {
+  text-align: center; font-size: 11px; line-height: 15px; max-height: 30px; overflow: hidden; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+}
+.desk .label { width: 100%; min-height: 15px; color: color-mix(in srgb, var(--fg) 88%, var(--bg)); }
+.desk.on .label { color: var(--fg); font-weight: 600; }
+
+.desk .label, .fig .name { text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg), 0 1px 2px var(--bg); }
+.fig { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+.who { position: absolute; left: -24px; bottom: -3px; width: 48px; height: 62px; }
+.fig .name { position: absolute; top: 3px; left: 0; transform: translateX(-50%); width: max-content; box-sizing: border-box; }
+.fig.walking .name { max-width: 66px !important; }
+.fig[data-place='desk']:not(.walking) .name { display: none; }
+.fig[data-place='ceo']:not(.walking) .name { top: 32px; }
+.trousers { fill: #39445a; }
+.shoe { fill: #1d2129; }
+.eye { fill: #1c1c1c; }
+.tie { fill: #1f2937; }
+.collar { fill: #fff; fill-opacity: 0.82; }
+.badge { fill: #fff; fill-opacity: 0.75; }
+.sleeve { filter: brightness(0.9); }
+/* The dot everyone wears: green while actively working, red otherwise. */
+.lit { position: absolute; left: 32px; top: 23px; width: 15px; height: 15px; border-radius: 50%; border: 2px solid var(--bg); background: radial-gradient(circle at 34% 28%, #fff9, #fff0 55%) var(--rest); box-shadow: 0 1px 2px #0007; }
+[data-lit='on'] .lit { background: radial-gradient(circle at 34% 28%, #fff9, #fff0 55%) var(--work); }
+/* A coffee. The angles are worked out for an upper arm of 7 and a forearm of 11: the cup is level on the way up, its edge meets the
+   mouth, and only there it is tilted. */
+.drink { display: none; }
+[data-place='cafe']:not(.walking) .drink { display: block; }
+[data-place='cafe']:not(.walking) .arm.l { display: none; }
+.upper, .fore, .cup { transform-box: view-box; }
+.upper { transform-origin: 10.4px 28px; transform: rotate(56.8deg); }
+.fore { transform-origin: 10.4px 35px; transform: rotate(-121.7deg); }
+.cup { transform-origin: 10.4px 46px; transform: rotate(64.9deg); }
+
+.mark { display: none; position: absolute; left: -8px; top: -6px; box-shadow: 0 1px 3px #0007; width: 18px; height: 18px; border-radius: 50%; background: var(--wait); color: #1c1c1c; font-weight: 700; text-align: center; line-height: 18px; }
+[data-state='waiting'] .mark { display: block; }
+/* The meeting room: one side sits behind the table, the other is seen from behind. */
+.nape, .glad, .cash { display: none; }
+.fig[data-side='near']:not(.walking) .nape { display: block; }
+.fig[data-side='near']:not(.walking) .lit { top: 7px; left: 34px; }
+.fig[data-side='near']:not(.walking) .leg { display: none; }
+/* The name on the back of the chair: below it, the next row's heads would cover it. */
+.fig[data-side='near']:not(.walking) .name { top: -31px; padding: 0 3px; border-radius: 3px; background: #2b3544; color: #fff; text-shadow: none; }
+.fig[data-side='near'] .cloud { transform: scale(0.55); transform-origin: 15px 38px; }
+.fig[data-side='far']:not(.walking) .who { clip-path: inset(-60px -40px 20px -40px); }
+
+/* Everyone has a phone: on the desk, or in the hand while up and about. On a call it is held up, with the call's number. */
+.office { --c0: #8b5cf6; --c1: #2f7de1; --c2: #d14b9c; --c3: #0e9aa7; }
+.c0 { --call: var(--c0); }
+.c1 { --call: var(--c1); }
+.c2 { --call: var(--c2); }
+.c3 { --call: var(--c3); }
+.phone, .tag { display: none; position: absolute; box-sizing: border-box; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
+.calling:not(.walking) .phone { display: block; }
+.phone { left: -9px; top: -13px; width: 21px; height: 31px; border: 2.5px solid #12161d; border-bottom-width: 5px; border-radius: 5px; background: #33507a; color: #fff; font-size: 15px; line-height: 23px; box-shadow: 0 1px 3px #0008; }
+.phone.numbered { background: var(--call); }
+.phone:not(.numbered) { left: -3px; top: -4px; width: 14px; height: 22px; border-width: 2px; border-bottom-width: 4px; border-radius: 4px; }
+.calling:not(.walking) .tag:not(:empty) { display: block; }
+.tag { right: 100%; margin-right: 6px; top: -2px; padding: 0 5px; height: 17px; line-height: 17px; border-radius: 4px; background: #1f3a68; color: #fff; font-size: 11px; white-space: nowrap; box-shadow: 0 1px 2px #0007; }
+.phone.numbered + .tag { margin-right: 12px; }
+.calling:not(.walking) .arm.l { transform: rotate(152deg); }
+.calling .handy, .desk.up .handset, .fig[data-place='desk']:not(.walking) .handy { display: none; }
+[data-state='waiting'] .phone { display: none !important; }
+
+/* HR, and two seconds of joy for whoever has just been paid. */
+.fig[data-place='payroll'] .name { display: none; }
+.fig[data-kind='hr'][data-state='working'] .cash { display: block; }
+.fig[data-kind='hr'][data-state='working'] .arm.r { transform: rotate(-140deg); }
+.joy .calm { display: none; }
+.joy .glad { display: block; }
+.fig:not(.joy) .payday { display: none !important; }
+.joy:not(.walking) .cloud { display: none !important; }
+.joy .arm.l { transform: rotate(150deg); }
+.joy .arm.r { transform: rotate(-150deg); }
+.payday { position: absolute; left: -16px; top: -46px; }
+.k0 { --x: -30px; --y: -30px; }
+.k1 { --x: -20px; --y: -8px; }
+.k2 { --x: -33px; --y: -12px; }
+.k3 { --x: 30px; --y: -30px; }
+.k4 { --x: 20px; --y: -8px; }
+.k5 { --x: 33px; --y: -12px; }
+.coin { transform: translate(var(--x), var(--y)); }
+
+.cloud { display: none !important; position: absolute; left: 9px; top: -37px; }
+.talking:not(.walking) .cloud { display: block !important; }
+.cloud path, .cloud > circle:not(.dot) { fill: url(#o-cloud); stroke: #0004; stroke-width: 0.8; }
+.fig[data-place='desk'] .cloud { transform: scale(0.62); transform-origin: 15px 38px; }
+.steam { fill: none; stroke: #fff; stroke-opacity: 0.55; stroke-width: 1; stroke-linecap: round; }
+.cloud .dot { fill: #44546a; }
+.link, .under { fill: none; stroke-dasharray: 1 7; stroke-linecap: round; }
+.link { stroke: var(--call); stroke-width: 3.6; }
+.under { stroke: var(--bg); stroke-width: 6; }
+
+/* Origins are in the figure's own drawing, so each limb turns at its joint. */
+.arm, .leg { transform-box: view-box; }
+.arm.l { transform-origin: 10.4px 28px; }
+.arm.r { transform-origin: 37.6px 28px; }
+.leg { transform-origin: 24px 43px; }
+[data-state='waiting']:not(.walking) .arm.r { transform: rotate(-165deg); }
+@media (prefers-reduced-motion: no-preference) {
+  .walking .leg.l, .walking .arm.r { animation: step 0.42s ease-in-out infinite alternate; }
+  .walking .leg.r, .walking .arm.l { animation: step 0.42s ease-in-out -0.42s infinite alternate; }
+  .walking .who { animation: bob 0.21s ease-in-out infinite alternate; }
+  .fig[data-place='desk'][data-state='working']:not(.walking) .arm.l { animation: type 0.24s ease-in-out infinite alternate; }
+  .fig[data-place='desk'][data-state='working']:not(.walking) .arm.r { animation: type 0.24s ease-in-out -0.12s infinite alternate; }
+  .upper { animation: sip-upper 8s ease-in-out var(--late, 0s) infinite; }
+  .fore { animation: sip-fore 8s ease-in-out var(--late, 0s) infinite; }
+  .cup { animation: sip-cup 8s ease-in-out var(--late, 0s) infinite; }
+  [data-state='waiting']:not(.walking) .arm.r { animation: wave 0.5s ease-in-out infinite alternate; }
+  [data-lit='on'] .lit { animation: glow 1.6s ease-in-out infinite; }
+  .desk.on .lamp { animation: blink 1.6s ease-in-out infinite alternate; }
+  .steam { animation: steam 2.4s ease-in-out infinite, sip-steam 8s ease-in-out var(--late, 0s) infinite; }
+  .cloud .dot { animation: think 1.2s infinite; }
+  .cloud .d1 { animation-delay: 0.2s; }
+  .cloud .d2 { animation-delay: 0.4s; }
+  .joy .who { animation: hop 0.5s ease-out infinite; }
+  .joy .arm.l { animation: cheer-l 0.25s ease-in-out infinite alternate; }
+  .joy .arm.r { animation: cheer-r 0.25s ease-in-out infinite alternate; }
+  .joy .coin { animation: burst 1s ease-out 2; }
+  .joy .bill { animation: rise 0.5s ease-out; }
+  .link, .under { animation: flow 0.7s linear infinite; }
+  .calling:not(.walking) .phone { animation: ring 0.12s linear 6 alternate; }
+}
+@keyframes step { from { transform: rotate(-24deg); } to { transform: rotate(24deg); } }
+@keyframes bob { from { transform: translateY(0); } to { transform: translateY(-2px); } }
+@keyframes type { from { transform: translateY(0); } to { transform: translateY(-3px); } }
+@keyframes sip-upper { 0%, 58%, 96%, 100% { transform: rotate(56.8deg); } 68%, 85% { transform: rotate(84.7deg); } 73%, 80% { transform: rotate(100.9deg); } }
+@keyframes sip-fore { 0%, 58%, 96%, 100% { transform: rotate(-121.7deg); } 68%, 85% { transform: rotate(-199.7deg); } 73%, 80% { transform: rotate(-224.4deg); } }
+@keyframes sip-cup { 0%, 58%, 96%, 100% { transform: rotate(64.9deg); } 68%, 85% { transform: rotate(119deg); } 73%, 80% { transform: rotate(147.5deg); } }
+@keyframes sip-steam { 0%, 58%, 96%, 100% { stroke-opacity: 0.55; } 63%, 90% { stroke-opacity: 0; } }
+@keyframes wave { from { transform: rotate(-178deg); } to { transform: rotate(-148deg); } }
+@keyframes glow { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--work) 60%, transparent); } 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--work) 0%, transparent); } }
+@keyframes blink { from { opacity: 0.55; } to { opacity: 1; } }
+@keyframes steam { 0%, 100% { opacity: 0.25; transform: translateY(1px); } 50% { opacity: 1; transform: translateY(-1px); } }
+@keyframes think { 0%, 60%, 100% { opacity: 0.3; } 30% { opacity: 1; } }
+@keyframes hop { 0%, 100% { transform: translateY(0); } 45% { transform: translateY(-11px); } }
+@keyframes cheer-l { from { transform: rotate(135deg); } to { transform: rotate(168deg); } }
+@keyframes cheer-r { from { transform: rotate(-135deg); } to { transform: rotate(-168deg); } }
+@keyframes burst { from { transform: translate(0, 0); opacity: 1; } 70% { opacity: 1; } to { transform: translate(var(--x), var(--y)); opacity: 0; } }
+@keyframes rise { from { transform: translateY(26px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+@keyframes flow { to { stroke-dashoffset: -8; } }
+@keyframes ring { from { rotate: -7deg; } to { rotate: 7deg; } }
+
+#jobs, #review { margin-top: 18px; max-width: 1240px; }
+#review p { margin: 0 0 6px; }
+#gaps { margin: 0 0 6px; padding-left: 18px; }
+#gaps:not(.found) { list-style: none; padding-left: 0; }
+#gaps li { margin: 2px 0; overflow-wrap: anywhere; }
+#spent { color: var(--muted); font-size: 0.86em; }
+#jobs h2, #review h2 { font-size: 1.05em; margin: 0 0 6px; }
+#jobs table { width: 100%; border-collapse: collapse; }
+#jobs th { text-align: left; font-weight: 500; color: var(--muted); }
+#jobs th, #jobs td { padding: 5px 10px 5px 0; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
+#jobs .num { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.office .foot { color: var(--muted); font-size: 0.86em; margin: 14px 0 0; }
+[hidden] { display: none !important; }

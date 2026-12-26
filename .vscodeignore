@@ -1,3 +1,5 @@
 *.vsix
 **/*.test.js
 .gitignore
+docs/
+tools/

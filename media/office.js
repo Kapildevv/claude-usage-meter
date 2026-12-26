@@ -1,0 +1,726 @@
+// The Office tab's page. The top half is arithmetic (where everything stands, how someone walks there) and is
+// tested in node; the bottom half draws. Every name and label goes in as text, never as markup.
+'use strict'
+;(() => {
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v))
+  const HEAD = 30 // a room's sign
+  const FEET = 94 // from the sign to the feet of the first row, a cloud between them
+  const ROW = { ceo: 134, cafe: 106 }
+  const CELL = { ceo: 100, cafe: 76, meeting: 54 }
+  const UNDER = { ceo: 66, cafe: 48 } // below the feet of the last row: the names, and in the CEO's office the desk
+  const LANE = 36 // the way round the meeting table, along the left wall
+  const ACROSS = 112 // from the feet behind the meeting table to the feet in front of it
+  const BACK_ROW = 82 // a figure, and the small cloud over it
+  const CORRIDOR = 74
+  const DESK_ROW = 158 // a name in two lines, under it the lines of the calls and the cloud of whoever sits in the next row
+  const LEFT = 56 // the way up from the gate, left of the desks
+  const HR = 132 // HR's room, in the corner at the bottom right; narrower where the desks are close together
+  const HR_WALL = 24
+  const GATE_X = 36
+
+  /**
+   * Chairs on both sides of one long table, and back rows in front of it for a big team. In the order they fill:
+   * at the table every other chair first, from the middle.
+   */
+  function meetingRoom(room, chairs) {
+    const cols = Math.max(3, Math.floor((room.w - LANE - 16) / CELL.meeting))
+    const cell = (room.w - LANE - 16) / cols
+    const mid = Math.floor((cols - 1) / 2)
+    const order = Array.from({ length: cols }, (_, i) => i).sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid) || a - b)
+    const rows = Math.max(2, Math.ceil(chairs / cols))
+    const far = HEAD + FEET
+    const chair = (row, i) => ({ place: 'meeting', side: row ? 'near' : 'far', x: Math.round(room.x + LANE + cell * (i + 0.5)), y: row ? far + ACROSS + (row - 1) * BACK_ROW : far, room: cell, last: row === rows - 1 })
+    const spots = []
+    for (const odd of [0, 1]) for (const row of [0, 1]) for (const i of order) if (Math.abs(i - mid) % 2 === (row ? 1 - odd : odd)) spots.push(chair(row, i))
+    for (let row = 2; row < rows; row++) for (const i of order) spots.push(chair(row, i))
+    const table = { x: Math.round(room.x + LANE + cell / 2 - 26), y: far - 18, w: Math.round((cols - 1) * cell + 52), h: 108, cols, cell }
+    return { table, spots, high: far + ACROSS + (rows - 2) * BACK_ROW + 22 }
+  }
+
+  /** The floor plan for a model at a width: rooms, chairs, desks, doors and the gate, in pixels. Spots are feet. */
+  function layout(model, available) {
+    const width = Math.round(clamp(available, 560, 1240))
+    // The meeting room gets what the others can spare.
+    const ceoW = clamp(Math.round(width * 0.18), 136, 184)
+    const cafeW = width >= 1100 ? 328 : width >= 900 ? 240 : 170
+    const rooms = {}
+    let x = 0
+    for (const [place, w] of [['ceo', ceoW], ['cafe', cafeW], ['meeting', width - ceoW - cafeW]]) {
+      rooms[place] = { x, y: 0, w, door: { x: Math.round(x + w / 2) } }
+      x += w
+    }
+    const { table, spots: chairs, high: tall } = meetingRoom(rooms.meeting, model.seats.meeting)
+    const spots = { meeting: chairs }
+    let high = tall
+    for (const place of ['ceo', 'cafe']) {
+      const r = rooms[place]
+      const cols = Math.max(1, Math.floor((r.w - 12) / CELL[place]))
+      const cell = (r.w - 12) / cols
+      const count = Math.max(1, model.seats[place])
+      spots[place] = Array.from({ length: count }, (_, i) => ({ place, x: Math.round(r.x + 6 + cell * ((i % cols) + 0.5)), y: HEAD + FEET + Math.floor(i / cols) * ROW[place], room: cell }))
+      r.cols = cols
+      high = Math.max(high, HEAD + FEET + (Math.ceil(count / cols) - 1) * ROW[place] + UNDER[place])
+    }
+    for (const r of Object.values(rooms)) {
+      r.h = high
+      r.door.y = high
+    }
+
+    // The desks have the whole width. HR's room takes the last place of the last row.
+    const area = width - LEFT - 16
+    const cols = Math.min(Math.floor(area / 108), Math.max(5, Math.ceil((model.desks + 1) / 2)))
+    const across = model.desks <= 2 * (cols - 1) ? cols - 1 : cols // two even rows where they fit, as in the owner's sketch
+    const rows = Math.max(2, across < cols ? 2 : Math.ceil((model.desks + 1) / cols))
+    const cell = Math.min(200, area / cols)
+    const from = LEFT + (area - cell * cols) / 2
+    const corridor = high + CORRIDOR
+    const desks = Array.from({ length: model.desks }, (_, i) => ({
+      place: 'desk',
+      x: Math.round(from + cell * ((i % across) + 0.5)),
+      y: corridor + 72 + Math.floor(i / across) * DESK_ROW,
+      aisle: Math.round(from + cell * (i % across)),
+      room: cell,
+    }))
+    const last = corridor + 72 + (rows - 1) * DESK_ROW
+    const bottom = last + 88
+    const height = bottom + 24
+    const aisle = Math.round(from + cell * (cols - 1))
+    const hrX = Math.max(width - HR, aisle + 12)
+    rooms.work = { x: 0, y: high, w: width, h: height - high }
+    rooms.hr = { x: hrX, y: last - 76, w: width - hrX, h: height - last + 76 }
+    spots.payroll = [{ place: 'payroll', x: Math.round((hrX + 3 + width - 6) / 2), y: last + 24, row: last, aisle, room: 104 }]
+    return { width, height, rooms, spots, desks, table, corridor, bottom, gate: { place: 'gate', x: GATE_X, y: bottom }, outside: { place: 'gate', x: GATE_X, y: height + 70 } }
+  }
+
+  function spotOf(plan, f) {
+    if (f.place === 'desk') return plan.desks[f.desk % plan.desks.length]
+    const seats = plan.spots[f.place]
+    return seats[(f.seat ?? 0) % seats.length]
+  }
+
+  /** The way from one spot to another: round the table, out of the door, along the corridor, down the aisle beside the desk. */
+  function route(plan, a, b) {
+    const below = s => s.place === 'desk'
+    const low = (a.place === 'gate' && below(b)) || (below(a) && b.place === 'gate')
+    const out = s => {
+      if (below(s)) return [{ x: s.aisle, y: s.y }, { x: s.aisle, y: low ? plan.bottom : plan.corridor }]
+      if (s.place === 'gate') return low ? [] : [{ x: s.x, y: plan.corridor }]
+      const room = plan.rooms[s.place]
+      const { door } = room
+      const hall = room.h - 8
+      const side = s.place === 'ceo' ? Math.round(s.x - s.room / 2) : s.side === 'far' || !s.last ? room.x + 22 : s.x
+      const round = s.place === 'cafe' ? [] : [{ x: side, y: s.y }, { x: side, y: hall }]
+      return [...round, { x: door.x, y: door.y }, { x: door.x, y: plan.corridor }]
+    }
+    const middle = a === b || (a.place === b.place && a.place !== 'desk') ? [] : [...out(a), ...out(b).reverse()]
+    return [a, ...middle, b].map(({ x, y }) => ({ x, y })).filter((p, i, all) => i === 0 || p.x !== all[i - 1].x || p.y !== all[i - 1].y)
+  }
+
+  /**
+   * A call's dotted line, from phone to phone through the gaps: up to the free strip over a row of heads, along it, and
+   * from row to row between two desks. Calls keep a little apart, each in its own track.
+   */
+  function line(plan, a, b, n = 0) {
+    const track = ((n % 3) - 1) * 3
+    const top = plan.desks[0].y
+    const strip = s => (s.row ?? (s.place === 'desk' ? s.y : top)) - 89 + track * 1.7
+    const up = s => {
+      const phone = { x: s.x - 22, y: s.y - 70 }
+      if (s.place !== 'meeting') return [phone, { x: phone.x, y: strip(s) }]
+      const wall = plan.rooms.meeting.x + 22 + track
+      return [phone, { x: phone.x, y: s.y - 84 }, { x: wall, y: s.y - 84 }, { x: wall, y: strip(s) }]
+    }
+    const [low, high] = strip(a) > strip(b) ? [a, b] : [b, a]
+    const between = strip(low) === strip(high) ? [] : [{ x: low.aisle + track, y: strip(low) }, { x: low.aisle + track, y: strip(high) }]
+    const way = [...up(low), ...between, ...up(high).reverse()]
+    return low === a ? way : way.reverse()
+  }
+
+  /** Straight pieces with round corners, as an SVG path. */
+  function wire(way) {
+    let d = `M${way[0].x} ${way[0].y}`
+    for (let i = 1; i < way.length; i++) {
+      const [p, q, r] = [way[i - 1], way[i], way[i + 1]]
+      const toward = (from, to, by) => {
+        const len = Math.hypot(to.x - from.x, to.y - from.y) || 1
+        return { x: from.x + ((to.x - from.x) / len) * by, y: from.y + ((to.y - from.y) / len) * by }
+      }
+      if (!r) d += `L${q.x} ${q.y}`
+      else {
+        const by = Math.min(7, Math.hypot(q.x - p.x, q.y - p.y) / 2, Math.hypot(r.x - q.x, r.y - q.y) / 2)
+        const [s, e] = [toward(q, p, by), toward(q, r, by)]
+        d += `L${s.x} ${s.y}Q${q.x} ${q.y} ${e.x} ${e.y}`
+      }
+    }
+    return d
+  }
+
+  /** What the drawn floor depends on: not on who sits where, so that nobody jumps. */
+  const floorKey = (plan, hidden) => JSON.stringify([plan.width, plan.height, plan.rooms, plan.spots, plan.desks, hidden])
+
+  /** How a figure gets from where it was to where it is: on foot when its place changed, at once when only the floor did. */
+  function move(old, f, { resized, redrawn }) {
+    if (resized) return 'put'
+    if (old.place !== f.place || (f.place === 'desk' ? old.desk !== f.desk : old.seat !== f.seat)) return 'walk'
+    return redrawn ? 'put' : 'stay'
+  }
+
+  const DOING = {
+    Bash: 'Running a command', PowerShell: 'Running a command', Monitor: 'Watching a command', BashOutput: 'Watching a command',
+    Read: 'Reading a file', Edit: 'Editing a file', Write: 'Writing a file', NotebookEdit: 'Editing a file',
+    Grep: 'Searching the code', Glob: 'Searching the code', LS: 'Searching the code', ToolSearch: 'Looking for a tool',
+    WebFetch: 'Reading the web', WebSearch: 'Searching the web', Agent: 'Handing out work', Task: 'Handing out work',
+    SendMessage: 'Sending a message', Skill: 'Reading a skill', TodoWrite: 'Updating its list', SubagentHandback: 'Handing back its report',
+  }
+  function doing({ tool, reporting }) {
+    if (reporting) return DOING.SubagentHandback
+    if (!tool) return 'Thinking'
+    return DOING[tool] ?? `Using ${/^mcp__(.+?)__/.exec(tool)?.[1] ?? tool}`
+  }
+
+  function span(ms) {
+    const min = Math.floor(ms / 60_000)
+    if (min < 1) return 'under 1 min'
+    if (min < 60) return `${min} min`
+    if (min < 48 * 60) return `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}`
+    return `${Math.floor(min / 1440)} days`
+  }
+
+  if (typeof module !== 'undefined') module.exports = { doing, floorKey, layout, line, move, route, span, spotOf, wire }
+  if (typeof document === 'undefined') return
+
+  // ---- drawing -----------------------------------------------------------
+
+  const vscode = acquireVsCodeApi()
+  const SPEED = 230 // pixels a second
+  const JOY = 2000 // the owner: two seconds
+  const STATES = { working: 'working', idle: 'idle', waiting: 'waiting for you' }
+  const still = matchMedia('(prefers-reduced-motion: reduce)')
+  const $ = id => document.getElementById(id)
+
+  function add(node, attrs, children) {
+    for (const [k, v] of Object.entries(attrs ?? {})) if (v !== undefined && v !== false) node.setAttribute(k, v)
+    node.append(...children.filter(c => c !== undefined))
+    return node
+  }
+  const el = (tag, attrs, ...children) => add(document.createElement(tag), attrs, children)
+  const svg = (tag, attrs, ...children) => add(document.createElementNS('http://www.w3.org/2000/svg', tag), attrs, children)
+
+  const SKIN = ['#f6d3b3', '#e8b48a', '#c98d5f', '#9a6440', '#6d4429']
+  const HAIR = ['#2b2320', '#5a3a22', '#8d5a2b', '#c9963f', '#7a7f87', '#8f3b2b']
+  const CUTS = ['M11 11a9 9 0 0 1 18 0c-3-3-6-4-9-4s-6 1-9 4z', 'M10.5 14c-1-8 4-12 9.5-12s10.5 4 9.5 12c-1-4-3-6-5-7-4 2-9 2-11 1-2 1-3 3-3 6z', 'M10 18c-2-10 3-16 10-16s12 6 10 16h-3c1-5 0-8-2-10-4 1-8 1-10 0-2 2-3 5-2 10z', 'M12 7c1-4 5-6 9-5 4 0 7 3 7 7-5-1-11-1-16-2z']
+  // No red, green or amber: those three mean something here.
+  const SHIRTS = ['#4f7cc4', '#7a68c9', '#3f8fa8', '#8a7360', '#66758c', '#a86ba0', '#3d5a99', '#5c5470']
+  const hash = s => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7)
+
+  // Light comes from the upper left everywhere: one set of see-through shades, laid over plain colours.
+  const stop = (offset, color, opacity) => svg('stop', { offset, 'stop-color': color, 'stop-opacity': opacity })
+  const W = '#fff'
+  const K = '#000'
+  const shades = () =>
+    svg('svg', { class: 'shades', width: 0, height: 0, 'aria-hidden': 'true' }, svg('defs', {},
+      svg('linearGradient', { id: 'o-body', x1: 0, y1: 0, x2: 1, y2: 1 }, stop(0, W, 0.34), stop(0.42, W, 0), stop(1, K, 0.3)),
+      svg('radialGradient', { id: 'o-ball', cx: 0.36, cy: 0.28, r: 0.8 }, stop(0, W, 0.42), stop(0.45, W, 0), stop(1, K, 0.24)),
+      svg('radialGradient', { id: 'o-drop' }, stop(0, K, 0.42), stop(0.6, K, 0.2), stop(1, K, 0)),
+      svg('linearGradient', { id: 'o-top', x1: 0, y1: 0, x2: 1, y2: 1 }, stop(0, W, 0.32), stop(0.6, W, 0.04), stop(1, K, 0.08)),
+      svg('linearGradient', { id: 'o-front', x1: 0, y1: 0, x2: 0, y2: 1 }, stop(0, K, 0.12), stop(1, K, 0.42)),
+      svg('linearGradient', { id: 'o-wall', x1: 0, y1: 0, x2: 0, y2: 1 }, stop(0, W, 0.2), stop(0.5, W, 0), stop(1, K, 0.24)),
+      svg('linearGradient', { id: 'o-side', x1: 0, y1: 0, x2: 1, y2: 0 }, stop(0, W, 0.24), stop(1, K, 0.28)),
+      svg('linearGradient', { id: 'o-cast', x1: 0, y1: 0, x2: 0, y2: 1 }, stop(0, K, 0.3), stop(1, K, 0)),
+      svg('linearGradient', { id: 'o-light', x1: 0, y1: 0, x2: 0.6, y2: 1 }, stop(0, W, 0.1), stop(0.5, W, 0), stop(1, K, 0.1)),
+      svg('linearGradient', { id: 'o-glass', x1: 0, y1: 0, x2: 1, y2: 1 }, stop(0, '#d9f0ff', 0.95), stop(0.5, '#9ccbee', 0.9), stop(1, '#6f9fcb', 0.95)),
+      svg('linearGradient', { id: 'o-cloud', x1: 0, y1: 0, x2: 0, y2: 1 }, stop(0, '#ffffff', 1), stop(1, '#cfdcec', 1)),
+      svg('pattern', { id: 'o-planks', width: 330, height: 54, patternUnits: 'userSpaceOnUse' },
+        // Three long boards, each a slightly different tone, with a few lines of grain.
+        svg('path', { d: 'M0 0H330V18H0z', fill: W, 'fill-opacity': 0.03 }),
+        svg('path', { d: 'M0 36H330V54H0z', fill: K, 'fill-opacity': 0.05 }),
+        svg('path', { d: 'M0 .5H330M0 18.5H330M0 36.5H330M210.5 0V18M84.5 18V36M285.5 36V54', stroke: K, 'stroke-opacity': 0.13, fill: 'none' }),
+        svg('path', { d: 'M12 7q60-4 150 0M226 12q50 3 96-1M96 28q80 4 170-1M8 44q90-4 200 2', stroke: K, 'stroke-opacity': 0.05, fill: 'none' })),
+      svg('pattern', { id: 'o-tiles', width: 36, height: 36, patternUnits: 'userSpaceOnUse' },
+        svg('path', { d: 'M0 0H18V18H0zM18 18H36V36H18z', fill: K, 'fill-opacity': 0.09 }),
+        svg('path', { d: 'M0 .5H36M.5 0V36M0 18.5H36M18.5 0V36', stroke: W, 'stroke-opacity': 0.06, fill: 'none' })),
+      svg('pattern', { id: 'o-carpet', width: 6, height: 6, patternUnits: 'userSpaceOnUse' },
+        svg('path', { d: 'M0 3L3 0M3 6L6 3', stroke: W, 'stroke-opacity': 0.07, fill: 'none' }),
+        svg('path', { d: 'M0 4.5L4.5 0', stroke: K, 'stroke-opacity': 0.09, fill: 'none' }))))
+  /** A shape in its colour, and the same shape again as the light on it. */
+  const lit = (shade, tag, attrs, paint) => [svg(tag, { ...attrs, ...paint }), svg(tag, { ...attrs, fill: `url(#${shade})` })]
+
+  /** The back of a chair, seen from behind. */
+  const backrest = (x, y) => [
+    ...lit('o-body', 'rect', { x: x - 17, y, width: 34, height: 27, rx: 8 }, { class: 'chair' }),
+    svg('path', { d: `M${x - 11} ${y + 5}h22`, stroke: W, 'stroke-opacity': 0.16, 'stroke-width': 2, 'stroke-linecap': 'round' }),
+  ]
+  /** Money without a currency: a note and a coin. */
+  const note = (x, y) => [
+    svg('rect', { x, y, width: 16, height: 9, rx: 1, fill: '#b9a7e0', stroke: '#5f4f8f', 'stroke-width': 0.8 }),
+    svg('circle', { cx: x + 8, cy: y + 4.5, r: 2.3, fill: '#efe9fb', stroke: '#5f4f8f', 'stroke-width': 0.6 }),
+    svg('path', { d: `M${x + 2} ${y + 4.5}h2M${x + 12} ${y + 4.5}h2`, stroke: '#5f4f8f', 'stroke-width': 0.8 }),
+  ]
+  const coin = (cls, cx, cy, r) => svg('g', { class: cls }, ...lit('o-ball', 'circle', { cx, cy, r }, { fill: '#f2c14e' }), svg('circle', { cx, cy, r: r * 0.62, fill: 'none', stroke: '#a9771a', 'stroke-width': 0.8 }))
+  /** What flies up around someone who has just been paid. */
+  const payday = () =>
+    svg('svg', { class: 'payday', viewBox: '0 0 80 64', width: 80, height: 64, 'aria-hidden': 'true' },
+      ...[0, 1, 2, 3, 4, 5].map(i => coin(`coin k${i}`, 40, 44, 4)),
+      svg('g', { class: 'bill' }, svg('g', { transform: 'translate(8 5) scale(1.6)' }, ...note(12, 4))))
+
+  function person(f) {
+    const h = hash(f.name)
+    const shirt = { fill: SHIRTS[(h >>> 13) % SHIRTS.length] }
+    const skin = { fill: SKIN[h % SKIN.length] }
+    const hair = HAIR[(h >>> 9) % HAIR.length]
+    const leg = (side, x) =>
+      svg('g', { class: `leg ${side}` },
+        ...lit('o-body', 'rect', { x, y: 41, width: 7.2, height: 16, rx: 3 }, { class: 'trousers' }),
+        svg('path', { class: 'shoe', d: `M${x - 0.8} 58.5q0-3.5 3.6-3.5h1.2q3.8 0 3.8 3.5z` }))
+    const arm = (side, x, ...held) =>
+      svg('g', { class: `arm ${side}` },
+        ...lit('o-body', 'rect', { x, y: 26, width: 6.8, height: 16.5, rx: 3.4 }, { ...shirt, class: 'sleeve' }),
+        ...lit('o-ball', 'circle', { cx: x + 3.4, cy: 43, r: 3.1 }, skin),
+        ...held)
+    return svg('svg', { class: 'person', viewBox: '0 0 48 62', width: 48, height: 62, 'aria-hidden': 'true' },
+      svg('ellipse', { cx: 24, cy: 58.5, rx: 17, ry: 3.5, fill: 'url(#o-drop)' }),
+      leg('l', 16),
+      leg('r', 24.8),
+      arm('r', 34.2, f.kind === 'hr' ? svg('g', { class: 'cash' }, ...note(30, 42)) : svg('g', { class: 'handy' }, svg('rect', { x: 34.6, y: 41, width: 6, height: 9.5, rx: 1.3, fill: '#12161d' }), svg('rect', { x: 35.5, y: 42.2, width: 4.2, height: 6.6, rx: 0.5, fill: '#7fb4e6' }))),
+      arm('l', 7),
+      ...lit('o-body', 'path', { d: 'M12.5 31.5q0-7.5 7.5-7.5h8q7.5 0 7.5 7.5v10q0 4-4 4h-15q-4 0-4-4z' }, shirt),
+      svg('rect', { x: 21, y: 20, width: 6, height: 6.5, rx: 2.5, ...skin }),
+      svg('path', { d: 'M21 23.5q3 3 6 0v1.5q-3 2.5-6 0z', fill: K, 'fill-opacity': 0.22 }),
+      svg('path', { class: 'collar', d: 'M20.2 24l3.8 4.5-4 1.8-2.2-5.4zM27.8 24l-3.8 4.5 4 1.8 2.2-5.4z' }),
+      f.kind === 'tab' || f.kind === 'hr' ? svg('path', { class: 'tie', d: 'M22.7 28h2.6l-.7 2.4 1.8 9-2.4 3-2.4-3 1.8-9z' }) : svg('path', { class: 'badge', d: 'M27.5 33h5v4h-5z' }),
+      svg('circle', { cx: 13.6, cy: 15, r: 2.2, ...skin }),
+      svg('circle', { cx: 34.4, cy: 15, r: 2.2, ...skin }),
+      ...lit('o-ball', 'circle', { cx: 24, cy: 14, r: 10.5 }, skin),
+      ...lit('o-top', 'path', { d: CUTS[(h >>> 5) % CUTS.length], transform: 'translate(.67 0) scale(1.1667)' }, { fill: hair }),
+      svg('g', { class: 'calm' }, ...[20.2, 27.8].flatMap(cx => [
+        svg('path', { d: `M${cx - 2} 12q2-1.4 4 0`, fill: 'none', stroke: hair, 'stroke-width': 0.9, 'stroke-linecap': 'round' }),
+        svg('ellipse', { class: 'eye', cx, cy: 15.2, rx: 1.3, ry: 1.7 }),
+        svg('circle', { cx: cx + 0.5, cy: 14.6, r: 0.5, fill: W }),
+      ])),
+      svg('path', { class: 'calm', d: 'M21.8 19.3q2.2 1.7 4.4 0', fill: 'none', stroke: '#5b2c1d', 'stroke-width': 1, 'stroke-linecap': 'round' }),
+      svg('g', { class: 'glad' },
+        svg('path', { d: 'M17.8 15.6q2.3-3.4 4.6 0M25.6 15.6q2.3-3.4 4.6 0', fill: 'none', stroke: '#1c1c1c', 'stroke-width': 1.4, 'stroke-linecap': 'round' }),
+        svg('path', { d: 'M20 18h8q-.6 4.8-4 4.8t-4-4.8z', fill: '#7a2430' }), svg('path', { d: 'M20.8 18h6.4l-.4 1.4h-5.6z', fill: W })),
+      f.kind === 'hr' ? svg('path', { d: 'M16.8 15.2a3.3 3.3 0 1 0 6.6 0a3.3 3.3 0 1 0-6.6 0M24.6 15.2a3.3 3.3 0 1 0 6.6 0a3.3 3.3 0 1 0-6.6 0M23.4 15h1.2', fill: 'none', stroke: '#2f3640', 'stroke-width': 1 }) : undefined,
+      // In the cafeteria this arm takes the place of the left one: shoulder, elbow and hand, each turning in the one before.
+      svg('g', { class: 'drink' }, svg('g', { class: 'upper' },
+        svg('g', { class: 'fore' },
+          svg('g', { class: 'cup' },
+            svg('path', { class: 'steam', d: 'M14.4 39q-1.5-2 0-4t0-4M18.2 39q-1.5-2 0-4t0-4' }),
+            svg('path', { d: 'M12.6 43.2h-1.8a2.5 2.5 0 0 0 0 5h1.8', fill: 'none', stroke: '#e9edf2', 'stroke-width': 1.5 }),
+            svg('path', { d: 'M12.4 41h8v7a2.4 2.4 0 0 1-2.4 2.4h-3.2a2.4 2.4 0 0 1-2.4-2.4z', fill: '#f4f6f9', stroke: '#0005', 'stroke-width': 0.6 }),
+            svg('ellipse', { cx: 16.4, cy: 41.2, rx: 4, ry: 1.2, fill: '#6b3f1f' })),
+          ...lit('o-body', 'rect', { x: 7.5, y: 32, width: 5.8, height: 13, rx: 2.9 }, { ...shirt, class: 'sleeve' }),
+          ...lit('o-ball', 'circle', { cx: 10.4, cy: 46, r: 2.9 }, skin)),
+        ...lit('o-body', 'rect', { x: 7.1, y: 25, width: 6.6, height: 12, rx: 3.3 }, { ...shirt, class: 'sleeve' }))),
+      // Seen from behind, on the near side of the meeting table.
+      svg('g', { class: 'nape' }, svg('path', { d: 'M12.5 31.5q0-7.5 7.5-7.5h8q7.5 0 7.5 7.5v8h-23z', ...shirt }), svg('rect', { x: 20.5, y: 20, width: 7, height: 6, rx: 2.5, ...skin }),
+        ...lit('o-ball', 'path', { d: 'M13.1 14a10.9 10.9 0 0 1 21.8 0c0 5-1.8 8.5-4.3 9.5h-13.2c-2.5-1-4.3-4.5-4.3-9.5z' }, { fill: hair }), ...backrest(24, 27)))
+  }
+  const cloud = () =>
+    svg('svg', { class: 'cloud', viewBox: '0 0 48 38', width: 48, height: 38, 'aria-hidden': 'true' },
+      svg('path', { d: 'M13 27a9 9 0 0 1-1.5-17.9A11 11 0 0 1 32 7.5a10 10 0 0 1 4 19.5z' }),
+      svg('circle', { cx: 19, cy: 31, r: 2.5 }),
+      svg('circle', { cx: 22, cy: 35.5, r: 1.4 }),
+      ...[16, 24, 32].map((cx, i) => svg('circle', { class: `dot d${i}`, cx, cy: 17.5, r: 2.2 })))
+
+  function plant(x, y) {
+    const leaf = (dx, dy, lean) => lit('o-body', 'path', { d: `M${x} ${y - 14}q${dx - lean} ${dy * 0.35} ${dx} ${dy}q${lean - dx * 0.1} ${-dy * 0.6} ${-dx} ${-dy}z` }, { class: 'leafy' })
+    return [
+      svg('ellipse', { cx: x, cy: y, rx: 15, ry: 3.5, fill: 'url(#o-drop)' }),
+      ...leaf(-17, -16, 6), ...leaf(17, -17, -6), ...leaf(-10, -29, 7), ...leaf(11, -30, -7), ...leaf(1, -36, 6),
+      ...lit('o-side', 'path', { d: `M${x - 9} ${y - 15}h18l-2.5 15h-13z` }, { class: 'pot' }),
+      ...lit('o-top', 'rect', { x: x - 10.5, y: y - 17, width: 21, height: 4.5, rx: 1.5 }, { class: 'pot' }),
+    ]
+  }
+
+  function furniture(plan, model) {
+    const { ceo, cafe, meeting, work } = plan.rooms
+    const { gate, height, width } = plan
+    const parts = []
+    const put = (...nodes) => parts.push(...nodes.flat())
+    const text = (cls, x, y, words, anchor) => put(svg('text', { class: cls, x, y, 'text-anchor': anchor }, words))
+    const TALL = 32 // the back wall
+    const LOW = 20 // the front of the wall between the rooms and the desks
+
+    const hr = plan.rooms.hr
+    const floors = [[work, 'work', 'o-planks'], [ceo, 'ceo', 'o-carpet'], [cafe, 'cafe', 'o-tiles'], [meeting, 'meeting', 'o-carpet'], [hr, 'hr', 'o-carpet']]
+    for (const [r, cls, pattern] of floors) {
+      const box = { x: r.x, y: r.y, width: r.w, height: r.h }
+      put(svg('rect', { ...box, class: `room ${cls}` }), svg('rect', { ...box, fill: `url(#${pattern})` }), svg('rect', { ...box, fill: 'url(#o-light)' }))
+    }
+
+    // The back wall, with what hangs on it.
+    put(lit('o-wall', 'rect', { x: 0, y: 0, width, height: TALL }, { class: 'plaster' }), svg('rect', { class: 'skirting', x: 0, y: TALL - 3, width, height: 3 }), svg('rect', { x: 0, y: TALL, width, height: 12, fill: 'url(#o-cast)' }))
+    text('sign', ceo.x + 14, 20, 'CEO')
+    text('sign', cafe.x + 14, 20, 'Cafeteria')
+    text('sign', meeting.x + 14, 20, 'Meeting room')
+    if (ceo.w >= 170) {
+      const x = ceo.x + ceo.w - 84
+      const books = ['#b5563f', '#d8a743', '#4f7cc4', '#5f8f6a', '#7a68c9', '#c9c3b4', '#3d5a99', '#a86ba0', '#8a7360']
+      put(lit('o-wall', 'rect', { x, y: 5, width: 72, height: 21, rx: 1 }, { class: 'wood' }), svg('rect', { x: x + 2.5, y: 7, width: 67, height: 16.5, fill: K, 'fill-opacity': 0.42 }))
+      books.forEach((fill, i) => put(lit('o-side', 'rect', { x: x + 5 + i * 6.4, y: 9.5 + (i * 5) % 4, width: 5, height: 14 - (i * 5) % 4 }, { fill })))
+    }
+    const windows = [...Array(clamp(Math.floor((cafe.w - 250) / 74), 0, 3)).keys()].map(i => cafe.x + 112 + i * 74)
+    windows.push(...[...Array(clamp(Math.floor((meeting.w - 250) / 74), 0, 5)).keys()].map(i => meeting.x + 122 + i * 74))
+    for (const x of windows) {
+      put(svg('rect', { class: 'frame', x: x - 2, y: 3, width: 60, height: 24, rx: 1.5 }), svg('rect', { x, y: 5, width: 56, height: 20, fill: 'url(#o-glass)' }), svg('path', { class: 'bar', d: `M${x + 28} 5v20` }), svg('path', { d: `M${x + 6} 25l12-20h6l-12 20zM${x + 36} 25l12-20h3l-12 20z`, fill: W, 'fill-opacity': 0.35 }))
+    }
+    if (meeting.w >= 230) {
+      const x = meeting.x + meeting.w - 98
+      put(svg('rect', { class: 'frame', x: x - 2, y: 3, width: 86, height: 25, rx: 2 }), lit('o-top', 'rect', { x, y: 5, width: 82, height: 21, rx: 1 }, { fill: '#f3f5f8' }),
+        svg('path', { d: `M${x + 7} 20l8-6 7 4 10-8`, fill: 'none', stroke: '#3f8fa8', 'stroke-width': 1.6 }), svg('path', { d: `M${x + 42} 11h30m-30 5h22m-22 5h27`, stroke: '#5a76c7', 'stroke-width': 1.6 }))
+    }
+
+    // The coffee counter: a block with its machine, cups and jug.
+    const cx = cafe.x + cafe.w - 104
+    put(svg('ellipse', { cx: cx + 46, cy: 61, rx: 52, ry: 5, fill: 'url(#o-drop)' }),
+      lit('o-front', 'rect', { x: cx, y: 38, width: 92, height: 22, rx: 1.5 }, { class: 'wood' }),
+      svg('path', { d: `M${cx + 31} 41v16M${cx + 62} 41v16`, stroke: K, 'stroke-opacity': 0.35 }),
+      lit('o-top', 'path', { d: `M${cx + 3} 31h86l5 8h-96z` }, { class: 'stone' }),
+      lit('o-side', 'rect', { x: cx + 12, y: 11, width: 26, height: 24, rx: 2.5 }, { class: 'steel' }),
+      svg('rect', { x: cx + 16, y: 22, width: 18, height: 11, rx: 1, fill: '#15181d' }), svg('path', { d: `M${cx + 22} 27h6l-.8 6h-4.4z`, fill: '#8a5a33' }),
+      svg('circle', { cx: cx + 18, cy: 16, r: 1.5, fill: '#e2574c' }), svg('path', { d: `M${cx + 23} 16h11`, stroke: '#dfe6ee', 'stroke-width': 1.5 }))
+    for (const x of [48, 58, 68]) put(lit('o-side', 'path', { d: `M${cx + x} 27h7v5a2 2 0 0 1-2 2h-3a2 2 0 0 1-2-2z` }, { fill: '#f4f6f9' }))
+
+    plan.spots.cafe.forEach((s, i) => {
+      const next = plan.spots.cafe[i + 1]
+      if (i % cafe.cols % 2 || next?.y !== s.y) return
+      const x = (s.x + next.x) / 2
+      put(svg('ellipse', { cx: x, cy: s.y - 1, rx: 14, ry: 3.5, fill: 'url(#o-drop)' }), lit('o-side', 'path', { d: `M${x - 1.8} ${s.y - 20}h3.6v17l4 2.5h-11.6l4-2.5z` }, { class: 'steel' }),
+        svg('ellipse', { class: 'edge', cx: x, cy: s.y - 19, rx: 15, ry: 5 }), lit('o-top', 'ellipse', { cx: x, cy: s.y - 21.5, rx: 15, ry: 5 }, { class: 'wood' }))
+    })
+    const free = (r, l, right) => !plan.spots.cafe.some(s => s.y > r.h - 70 && s.x + 40 > l && s.x - 40 < right)
+    if (cafe.w >= 320 && free(cafe, cafe.x + cafe.w - 121, cafe.x + cafe.w)) {
+      const [x, y] = [cafe.x + cafe.w - 118, cafe.h - 56]
+      put(svg('ellipse', { cx: x + 52, cy: y + 41, rx: 58, ry: 5, fill: 'url(#o-drop)' }),
+        lit('o-body', 'rect', { x: x + 4, y, width: 96, height: 32, rx: 7 }, { class: 'sofa' }),
+        lit('o-top', 'rect', { x: x + 9, y: y + 17, width: 42, height: 13, rx: 4 }, { class: 'sofa' }), lit('o-top', 'rect', { x: x + 53, y: y + 17, width: 42, height: 13, rx: 4 }, { class: 'sofa' }),
+        lit('o-front', 'rect', { x: x + 6, y: y + 28, width: 92, height: 10, rx: 3 }, { class: 'sofa' }),
+        lit('o-body', 'rect', { x: x - 3, y: y + 10, width: 13, height: 29, rx: 5 }, { class: 'sofa' }), lit('o-body', 'rect', { x: x + 94, y: y + 10, width: 13, height: 29, rx: 5 }, { class: 'sofa' }))
+    } else if (free(cafe, cafe.x + cafe.w - 44, cafe.x + cafe.w)) put(plant(cafe.x + cafe.w - 26, cafe.h - 10))
+
+    // The meeting table: chairs behind, the table over them, papers between the places. Whoever sits in front covers their chair with the same one, drawn over them.
+    {
+      const t = plan.table
+      const box = { x: t.x, y: t.y, width: t.w, height: t.h - 9, rx: 17 }
+      put(svg('rect', { x: t.x - 11, y: t.y - 14, width: t.w + 22, height: t.h + 44, rx: 26, class: 'rug' }), svg('rect', { x: t.x - 7, y: t.y - 9, width: t.w + 14, height: t.h + 34, rx: 22, class: 'rug line' }))
+      for (const s of plan.spots.meeting) if (s.side === 'far') put(lit('o-body', 'rect', { x: s.x - 17, y: s.y - 47, width: 34, height: 36, rx: 8 }, { class: 'chair' }))
+      put(svg('rect', { ...box, x: t.x - 3, y: t.y + 14, width: t.w + 6, fill: K, 'fill-opacity': 0.2 }), svg('rect', { ...box, y: t.y + 9, class: 'edge' }), lit('o-top', 'rect', box, { class: 'wood' }),
+        svg('rect', { x: t.x + 6, y: t.y + 6, width: t.w - 12, height: t.h - 21, rx: 12, fill: 'none', stroke: W, 'stroke-opacity': 0.13 }))
+      for (let i = 1; i < t.cols; i++) {
+        const [x, y] = [t.x + 26 + t.cell * (i - 0.5), t.y + 66]
+        put(i % 2 ? [svg('path', { d: `M${x - 9} ${y + 1}l15-2 3 11-15 2z`, fill: '#f3f5f8', stroke: '#0003', 'stroke-width': 0.6 }), svg('path', { d: `M${x - 5} ${y + 4}l9-1.2m-8 4l9-1.2`, stroke: '#8b97a8', 'stroke-width': 0.8 })]
+          : lit('o-side', 'path', { d: `M${x - 4} ${y}h8v7a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2z` }, { fill: '#f4f6f9' }))
+      }
+    }
+
+    for (const s of plan.spots.meeting) if (s.side === 'near') put(svg('g', { class: 'seat' }, svg('ellipse', { cx: s.x, cy: s.y + 1, rx: 19, ry: 4, fill: 'url(#o-drop)' }), svg('path', { class: 'pole', d: `M${s.x} ${s.y - 8}v10M${s.x - 9} ${s.y + 3}h18` }), ...backrest(s.x, s.y - 32)))
+
+    // HR's own small room in the corner: a back wall with its sign, a safe, and glass towards the desks with a door in it.
+    const door = height - 74
+    put(lit('o-wall', 'rect', { x: hr.x, y: hr.y, width: hr.w, height: HR_WALL }, { class: 'plaster' }), svg('rect', { class: 'cap', x: hr.x, y: hr.y - 4, width: hr.w, height: 5 }), svg('rect', { class: 'skirting', x: hr.x, y: hr.y + HR_WALL - 3, width: hr.w, height: 3 }), svg('rect', { x: hr.x, y: hr.y + HR_WALL, width: hr.w, height: 9, fill: 'url(#o-cast)' }),
+      svg('rect', { class: 'frame', x: hr.x + hr.w - 62, y: hr.y + 4, width: 48, height: 14, rx: 1 }), svg('path', { d: `M${hr.x + hr.w - 57} ${hr.y + 9}h16m-16 4h11M${hr.x + hr.w - 35} ${hr.y + 14}l5-5 4 3 6-6`, stroke: '#3f8fa8', 'stroke-width': 1.4, fill: 'none' }))
+    text('sign', hr.x + 12, hr.y + 16, 'HR')
+    put(lit('o-side', 'rect', { x: width - 32, y: hr.y + 32, width: 23, height: 25, rx: 2.5 }, { class: 'steel' }), svg('circle', { cx: width - 20.5, cy: hr.y + 44.5, r: 5, fill: '#59636f', stroke: '#d5dbe3', 'stroke-width': 1.2 }), svg('path', { d: `M${width - 20.5} ${hr.y + 41}v7m-3.5-3.5h7`, stroke: '#d5dbe3', 'stroke-width': 1.2 }))
+    put(svg('rect', { x: hr.x - 2, y: hr.y, width: 5, height: door - hr.y, fill: 'url(#o-glass)', 'fill-opacity': 0.7 }))
+    for (const y of [hr.y - 5, door - 4]) put(lit('o-side', 'rect', { x: hr.x - 4, y, width: 9, height: 7, rx: 1 }, { class: 'wood' }))
+    put(svg('path', { d: `M${hr.x} ${door + 3}l-13 9v42l13-9z`, fill: 'url(#o-glass)', 'fill-opacity': 0.75 }), svg('path', { class: 'doorframe', d: `M${hr.x} ${door + 3}l-13 9v42l13-9z` }))
+
+    // Chairs: whoever sits down covers most of theirs.
+    for (const s of [...plan.desks, ...plan.spots.ceo, ...plan.spots.payroll]) {
+      const cls = s.place === 'desk' ? 'chair' : 'chair fine'
+      put(svg('ellipse', { cx: s.x, cy: s.y - 2, rx: 19, ry: 4, fill: 'url(#o-drop)' }), svg('rect', { class: 'pole-fill', x: s.x - 2, y: s.y - 16, width: 4, height: 12 }), lit('o-body', 'rect', { x: s.x - 17, y: s.y - 42, width: 34, height: 28, rx: 8 }, { class: cls }), lit('o-top', 'rect', { x: s.x - 15, y: s.y - 18, width: 30, height: 7, rx: 3.5 }, { class: cls }))
+    }
+
+    // The wall between the rooms and the desks, open at each door; then the walls between the rooms.
+    for (const r of [ceo, cafe, meeting]) {
+      for (const [a, b] of [[r.x, r.door.x - 24], [r.door.x + 24, r.x + r.w]]) {
+        put(svg('rect', { x: a, y: r.h + LOW, width: b - a, height: 10, fill: 'url(#o-cast)' }), lit('o-wall', 'rect', { x: a, y: r.h, width: b - a, height: LOW }, { class: 'plaster' }), svg('rect', { class: 'cap', x: a, y: r.h - 4, width: b - a, height: 5 }), svg('rect', { class: 'skirting', x: a, y: r.h + LOW - 3, width: b - a, height: 3 }))
+      }
+      for (const x of [r.door.x - 27, r.door.x + 23]) put(lit('o-side', 'rect', { x, y: r.h - 6, width: 4, height: LOW + 6 }, { class: 'wood' }))
+    }
+    for (const r of [cafe, meeting]) put(svg('rect', { x: r.x + 3, y: TALL, width: 9, height: r.h - TALL, fill: 'url(#o-side)', opacity: 0.5 }), lit('o-side', 'rect', { x: r.x - 3.5, y: 0, width: 7, height: r.h }, { class: 'cap' }))
+    text('sign', 14, work.y + LOW + 22, 'Work stations')
+
+    // The outer wall and the gate: a glass door standing open, with its mat.
+    for (const x of [0, width - 6]) put(lit('o-side', 'rect', { x, y: 0, width: 6, height }, { class: 'cap' }))
+    for (const [a, b] of [[0, gate.x - 26], [gate.x + 26, width]]) put(lit('o-wall', 'rect', { x: a, y: height - 13, width: b - a, height: 13 }, { class: 'plaster' }), svg('rect', { class: 'cap', x: a, y: height - 17, width: b - a, height: 5 }))
+    put(lit('o-top', 'rect', { x: gate.x - 20, y: height - 19, width: 40, height: 12, rx: 2 }, { class: 'mat' }),
+      svg('path', { d: `M${gate.x + 27} ${height - 4}l-13-15v-44l13 9z`, fill: 'url(#o-glass)', 'fill-opacity': 0.75 }), svg('path', { class: 'doorframe', d: `M${gate.x + 27} ${height - 4}l-13-15v-44l13 9z` }))
+    text('sign', gate.x + 40, height - 26, 'Gate')
+    put(plant(width - 26, plan.corridor + 4))
+    if (model.hidden > 0) text('more', cafe.x + cafe.w - 46, cafe.h - 10, `and ${model.hidden} more, idle`, 'end')
+    return svg('svg', { class: 'floor', width, height, 'aria-hidden': 'true' }, ...parts)
+  }
+
+  const THINGS = [
+    () => [svg('path', { d: 'M75 18h7v5a2 2 0 0 1-2 2h-3a2 2 0 0 1-2-2z', fill: '#f4f6f9', stroke: '#0003', 'stroke-width': 0.6 })],
+    () => [svg('path', { d: 'M12 25l14-1 3 4-16 1z', fill: '#f3f5f8', stroke: '#0003', 'stroke-width': 0.6 }), svg('path', { d: 'M15 26l9-.6', stroke: '#8b97a8', 'stroke-width': 0.8 })],
+    () => [...lit('o-body', 'path', { d: 'M80 19q-7-3-7-10 6 2 7 10 1-9 7-11 1 8-7 11z' }, { class: 'leafy' }), ...lit('o-side', 'path', { d: 'M76 18h8l-1 7h-6z' }, { class: 'pot' })],
+    () => [svg('path', { d: 'M17 26V13l7-5', fill: 'none', class: 'pole' }), ...lit('o-body', 'path', { d: 'M22 5l8 3-3 5-8-4z' }, { fill: '#d8a743' }), svg('ellipse', { cx: 17, cy: 26, rx: 5, ry: 1.5, class: 'pole-fill' })],
+  ]
+
+  const handset = () => svg('g', { class: 'handset' }, svg('path', { d: 'M67.5 29.6l1.4-6.2h5l.6 6.2z', fill: '#12161d' }), svg('path', { d: 'M68.7 28.6l1-4.3h3.4l.4 4.3z', fill: '#7fb4e6' }))
+  const cashbox = () => [...note(9, 21), ...note(11, 18), coin('', 30, 26, 2.6), coin('', 34, 27, 2.6)]
+  /** One desk, as its own layer: whoever sits behind it is covered by it, whoever passes in front is not. */
+  function desk(spot, cls, things) {
+    const node = el('div', { class: `desk ${cls}` },
+      svg('svg', { viewBox: '0 0 96 54', width: 96, height: 54, 'aria-hidden': 'true' },
+        svg('ellipse', { cx: 48, cy: 49.5, rx: 47, ry: 4, fill: 'url(#o-drop)' }),
+        svg('path', { class: 'pole', d: 'M48 19v6' }),
+        ...lit('o-front', 'rect', { x: 5, y: 34, width: 86, height: 15, rx: 1 }, { class: 'wood' }),
+        ...lit('o-top', 'path', { d: 'M9 22h78l7 9H2z' }, { class: 'wood' }),
+        svg('path', { class: 'edge', d: 'M2 31h92v3.5H2z' }),
+        svg('ellipse', { class: 'pole-fill', cx: 48, cy: 26, rx: 9, ry: 2 }),
+        ...lit('o-body', 'rect', { x: 30, y: 0, width: 36, height: 22, rx: 3 }, { class: 'screen' }),
+        svg('rect', { x: 32, y: 2, width: 32, height: 18, rx: 1.5, fill: 'none', stroke: W, 'stroke-opacity': 0.14 }),
+        svg('circle', { class: 'lamp', cx: 48, cy: 11, r: 2.8 }),
+        ...things(),
+        handset()),
+      el('span', { class: 'label' }))
+    node.style.left = `${spot.x}px`
+    node.style.top = `${spot.y - 22}px`
+    node.style.width = `${Math.max(96, Math.floor(spot.room) - 8)}px`
+    node.style.zIndex = Math.round(spot.y) + 1
+    return node
+  }
+
+  let model
+  let plan
+  let shape // what the furniture was last drawn for
+  let deskNodes = []
+  let seats = new Map() // place and chair -> the desk of a CEO or of HR
+  const people = new Map() // key -> { node, spot, walk }
+
+  const put = (p, spot) => {
+    p.node.style.transform = `translate(${spot.x}px, ${spot.y}px)`
+    p.node.style.zIndex = Math.round(spot.y)
+  }
+
+  function walk(p, points, done) {
+    const from = p.walk ? new DOMMatrixReadOnly(getComputedStyle(p.node).transform) : undefined
+    p.walk?.cancel()
+    p.walk = undefined
+    if (from) points = [{ x: from.e, y: from.f }, ...points.slice(1)]
+    const end = points[points.length - 1]
+    put(p, end)
+    if (still.matches || points.length < 2) return done?.()
+    const far = [0]
+    for (let i = 1; i < points.length; i++) far.push(far[i - 1] + Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y))
+    const all = far[far.length - 1]
+    if (!all) return done?.()
+    p.node.classList.add('walking')
+    p.node.style.zIndex = 4000
+    const run = p.node.animate(points.map((q, i) => ({ transform: `translate(${q.x}px, ${q.y}px)`, offset: far[i] / all })), { duration: clamp((all / SPEED) * 1000, 400, 4500) })
+    p.walk = run
+    run.onfinish = () => {
+      if (p.walk !== run) return
+      p.walk = undefined
+      p.node.classList.remove('walking')
+      p.node.style.zIndex = Math.round(end.y)
+      if (done) return done()
+      talks()
+      paid(p)
+    }
+  }
+
+  /** Two seconds of joy for whoever HR has just called, once per finished job. */
+  function paid(p) {
+    if (!p.f?.paid) p.paid = undefined // the call is over: the next job is paid again
+    if (p.walk || !p.f?.paid || p.paid === p.f.paid) return
+    p.paid = p.f.paid
+    p.node.classList.add('joy')
+    clearTimeout(p.joy)
+    p.joy = setTimeout(() => p.node.classList.remove('joy'), JOY)
+  }
+
+  /** A name in the meeting room is as wide as the empty chairs beside it allow. */
+  function nameWidth(spot) {
+    if (spot.place !== 'meeting') return Math.floor(spot.room) - 4
+    const beside = model.figures.some(f => {
+      const s = f.place === 'meeting' && spotOf(plan, f)
+      return s && s !== spot && s.y === spot.y && Math.abs(s.x - spot.x) < spot.room * 1.5
+    })
+    return Math.floor(beside ? spot.room : Math.min(2 * spot.room, 2 * (plan.width - 8 - spot.x))) - 4
+  }
+
+  function leave(key, p) {
+    people.delete(key)
+    p.node.classList.remove('talking')
+    walk(p, [...route(plan, p.spot, plan.gate), plan.outside], () => p.node.remove())
+  }
+
+  function tip(f, now) {
+    if (f.kind === 'hr') return 'HR: calls every agent after a finished job and pays it. For show: not one of the agents.'
+    if (f.paid) return `${f.name}, called by HR and paid for: ${f.task}`
+    if (f.back) return `${f.name}, looking back with the team on the jobs that are over\n${f.task ?? ''}`.trim()
+    if (f.kind === 'tab') return [`${f.name}: ${f.tabs.length === 1 ? 'the Claude Code tab' : `all ${f.tabs.length} Claude Code tabs`} of this repository`, ...f.tabs.map(t => `${t.task || 'a tab'}: ${t.waits && t.waits !== 'you' ? `waiting for ${t.waits} from you` : STATES[t.state]}`)].join('\n')
+    if (f.state === 'working') return `${f.name}, at work for ${span(now - f.startedAt)}\n${f.task}\n${doing(f)}`
+    return [`${f.name}, idle`, f.last && `Last job: ${f.last.label || 'unnamed'}, ${span(now - f.last.at)} ago`, f.about].filter(Boolean).join('\n')
+  }
+
+  /** Who talks to whom: clouds over both; a phone each when they are not in one room; for a numbered call, its line. */
+  function talks() {
+    const link = $('links')
+    const busy = new Set()
+    const phones = new Map() // figure -> the number on its phone, or none in a call with the CEO
+    const bosses = new Map() // figure -> the CEO it is on the phone with
+    link.replaceChildren()
+    for (const t of model.talks) {
+      const [a, b] = [people.get(t.a), people.get(t.b)]
+      if (!a || !b || a.walk || b.walk) continue
+      busy.add(t.a).add(t.b)
+      if (t.boss) {
+        for (const k of [t.a, t.b]) phones.set(k, phones.get(k))
+        bosses.set(a.f.kind === 'tab' ? t.b : t.a, t.boss)
+      }
+      if (!t.call) continue
+      phones.set(t.a, t.call).set(t.b, t.call)
+      const d = wire(line(plan, a.spot, b.spot, t.call))
+      link.append(...['under', 'link'].map(cls => svg('path', { class: `${cls} c${t.call % 4}`, d })))
+    }
+    for (const [key, p] of people) {
+      const n = phones.get(key)
+      p.node.classList.toggle('talking', busy.has(key))
+      p.node.classList.toggle('calling', phones.has(key))
+      const [phone, boss] = [p.node.querySelector('.phone'), p.node.querySelector('.tag')]
+      phone.textContent = n ?? ''
+      phone.className = `phone c${(n ?? 0) % 4}${n ? ' numbered' : ''}`
+      boss.textContent = bosses.get(key) ?? ''
+      const at = p.f.place === 'desk' ? deskNodes[p.f.desk] : seats.get(`${p.f.place}:${p.f.seat}`)
+      if (at) at.classList.toggle('up', phones.has(key))
+    }
+  }
+
+  function draw() {
+    const first = !plan
+    const next = layout(model, $('stage').parentElement.clientWidth)
+    const now = floorKey(next, model.hidden)
+    const redrawn = shape !== now
+    const resized = !first && plan.width !== next.width
+    plan = next
+    const stage = $('stage')
+    if (redrawn) {
+      shape = now
+      if (!document.querySelector('.shades')) document.body.prepend(shades())
+      stage.style.width = `${plan.width}px`
+      stage.style.height = `${plan.height}px`
+      add($('links'), { width: plan.width, height: plan.height }, [])
+      stage.querySelector('.floor')?.remove()
+      stage.prepend(furniture(plan, model))
+      for (const d of stage.querySelectorAll('.desk')) d.remove()
+      deskNodes = plan.desks.map((s, i) => stage.appendChild(desk(s, '', THINGS[(hash(model.plates[i] || `${s.x}:${s.y}`) >>> 3) % THINGS.length])))
+      seats = new Map([...plan.spots.ceo.map((s, i) => [`ceo:${i}`, desk(s, 'boss', THINGS[3])]), ['payroll:0', desk(plan.spots.payroll[0], 'boss', cashbox)]])
+      stage.append(...seats.values())
+    }
+
+    const seen = new Set()
+    for (const f of model.figures) {
+      seen.add(f.key)
+      const spot = spotOf(plan, f)
+      let p = people.get(f.key)
+      if (!p) {
+        p = { node: el('div', { class: 'fig' }, el('div', { class: 'who' }, person(f), el('span', { class: 'lit' }), el('span', { class: 'mark' }, '!'), el('span', { class: 'phone' }), el('span', { class: 'tag' }), cloud(), payday()), el('span', { class: 'name' })), spot }
+        p.node.style.setProperty('--late', `${-(hash(f.key) % 80) / 10}s`) // nobody drinks in step with the next one
+        people.set(f.key, p)
+        stage.append(p.node)
+        if (first || f.kind === 'staff') put(p, spot)
+        else walk(p, [plan.outside, ...route(plan, plan.gate, spot)])
+      } else {
+        const how = move(p.f, f, { resized, redrawn })
+        // Its old spot is looked up again: the floor may have been redrawn around it.
+        if (how === 'walk') walk(p, route(plan, spotOf(plan, p.f), spot))
+        else if (how === 'put' && p.walk && !resized) walk(p, [p.spot, spot])
+        else if (how === 'put') {
+          p.walk?.cancel()
+          p.walk = undefined
+          p.node.classList.remove('walking')
+          put(p, spot)
+        }
+      }
+      p.spot = spot
+      p.f = f
+      // The CEO stands for all tabs: one can wait while another works, and then the dot is green beside the sign.
+      const lit = f.state === 'working' || f.tabs?.some(t => t.state === 'working')
+      Object.assign(p.node.dataset, { state: f.state, lit: lit ? 'on' : 'off', place: f.place, kind: f.kind, side: spot.side ?? '' })
+      const name = p.node.querySelector('.name')
+      name.textContent = f.name
+      name.style.maxWidth = `${nameWidth(spot)}px`
+      paid(p)
+      p.node.title = tip(f, Date.now())
+    }
+    for (const [key, p] of [...people]) if (!seen.has(key)) leave(key, p)
+
+    const at = new Map(model.figures.filter(f => f.place === 'desk').map(f => [f.desk, f]))
+    deskNodes.forEach((node, i) => {
+      const label = node.querySelector('.label')
+      label.textContent = at.get(i)?.name ?? model.plates[i]
+      node.classList.toggle('on', at.get(i)?.state === 'working')
+      node.title = at.has(i) ? tip(at.get(i), Date.now()) : model.plates[i] ? `${model.plates[i]}'s desk` : 'A free desk'
+    })
+    talks()
+    words()
+  }
+
+  /** Everything the picture says, in words: the counts, and who is doing what. */
+  function words() {
+    const { counts, repos, repo } = model
+    const pill = (state, text) => el('span', { class: `count ${state}` }, el('i', {}), text)
+    $('counts').replaceChildren(
+      pill('working', `${counts.working} working`),
+      pill('idle', `${counts.idle} idle`),
+      ...(counts.waiting ? [pill('waiting', `Waiting for you: ${model.figures.flatMap(f => f.tabs ?? []).filter(t => t.state === 'waiting').map(t => `${t.task || 'a tab'}${t.waits === 'you' ? '' : ` (needs ${t.waits})`}`).join(', ')}`)] : []))
+    const pick = $('repo')
+    const options = JSON.stringify([repos, repo?.key])
+    if (pick.dataset.now !== options) {
+      pick.dataset.now = options
+      pick.replaceChildren(...repos.map(r => el('option', { value: r.key }, `${r.label}${r.tabs ? ` (${r.tabs === 1 ? '1 tab' : `${r.tabs} tabs`} open)` : ''}`)))
+      pick.value = repo?.key ?? ''
+    }
+    $('note').textContent = model.note ?? ''
+    $('note').hidden = !model.note
+    $('stage').setAttribute('aria-label', `Office of ${repo?.label ?? 'no repository'}: ${counts.working} agents working, ${counts.idle} idle, ${counts.waiting} tabs waiting for you. The table below lists who is at work.`)
+    review()
+    const rows = [...model.working].sort((a, b) => a.startedAt - b.startedAt)
+    $('jobs').hidden = !rows.length
+    $('rows').replaceChildren(
+      ...rows.map(w => el('tr', {}, el('td', {}, w.who), el('td', {}, w.task), el('td', {}, doing(w)), el('td', { class: 'num' }, span(Date.now() - w.startedAt)))))
+  }
+
+  const NOT_ASKED = { old: 'Claude was not asked for gaps in this set: it is only asked while this tab is open, within 15 minutes of the end.', off: 'Claude is not asked for gaps: switched off in the settings.', limit: 'Claude was not asked for gaps: today\'s limit is reached.', soon: 'Claude is asked for gaps in a few minutes: at most one question every five minutes.', thinking: 'Looking for gaps…' }
+  /** The last set of jobs that is over: what did not finish is a fact, the rest is what Claude made of the reports. */
+  function review() {
+    const r = model.review
+    $('review').hidden = !r
+    if (!r) return
+    const found = r.found ?? {}
+    const names = r.gaps.slice(0, 5).map(g => `${g.name} (${g.task})`).join(', ')
+    $('set').textContent = `The last set of ${r.jobs} jobs ended ${span(Date.now() - r.at)} ago. ${r.done === r.jobs ? 'All of them finished.' : `${r.done} finished. Not finished: ${names}${r.gaps.length > 5 ? ` and ${r.gaps.length - 5} more` : ''}.`}`
+    const said = found.state === 'done' ? (found.gaps.length ? found.gaps : ['Claude sees no gaps in the reports.']) : found.state === 'failed' ? [`Claude could not be asked for gaps. ${found.why}`] : NOT_ASKED[found.state] ? [NOT_ASKED[found.state]] : []
+    $('gaps').replaceChildren(...said.map(t => el('li', {}, t)))
+    $('gaps').classList.toggle('found', found.state === 'done' && found.gaps.length > 0)
+    $('spent').textContent = `${found.state === 'done' ? 'Claude (Haiku) read what was asked and what was reported, not the work itself, so it can be wrong. ' : ''}${found.limit ? `Today: ${found.calls} of ${found.limit} questions, ${(found.tokens ?? 0).toLocaleString('en-US')} tokens.` : ''}`
+  }
+
+  addEventListener('message', ({ data }) => {
+    if (data?.type === 'office') {
+      if (model && model.repo?.key !== data.model.repo?.key) {
+        for (const p of people.values()) p.node.remove()
+        people.clear()
+        plan = shape = undefined
+      }
+      model = data.model
+      draw()
+    }
+    if (data?.type) {
+      const fault = data.type === 'error' ? `The last look failed, so this may be old: ${data.message}` : model?.warn
+      $('fault').hidden = !fault
+      $('fault').textContent = fault ?? ''
+    }
+  })
+  $('repo').addEventListener('change', e => vscode.postMessage({ type: 'repo', key: e.target.value }))
+  new ResizeObserver(() => model && layout(model, $('stage').parentElement.clientWidth).width !== plan.width && draw()).observe($('stage').parentElement)
+  setInterval(() => model && words(), 20_000)
+  vscode.postMessage({ type: 'ready' })
+})()

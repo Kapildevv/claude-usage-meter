@@ -1,0 +1,440 @@
+// What the Office tab reads. Read-only, all of it on this computer, and no process is started:
+//   ~/.claude/sessions/<pid>.json                       the open Claude Code tabs (robot/sources.js)
+//   <repository>/.claude/agents/**/*.md                 the header of each agent the repository defines
+//   ~/.claude/projects/<slug>/<session>/subagents/**    each agent's record: its small .meta.json, and the
+//                                                       last 128 KB of its transcript while it is unfinished
+// No prompt, command, file name or message text is in a snapshot, and so none on the page (story() is for huddle.js): only names, the short job labels Claude
+// Code keeps for its agents, tool names and times. The parent transcripts (over 100 MB at times) are never
+// read whole: 256 KB from the end for the title and how agents ended, once 256 KB from the start for the agent a tab runs as.
+'use strict'
+const fs = require('fs')
+const os = require('os')
+const path = require('path')
+const { pidAlive, readSessions, tabFacts, transcriptFor } = require('../robot/sources.js')
+
+const CLAUDE = path.join(os.homedir(), '.claude')
+const TAIL = 128 * 1024
+const HEAD = 64 * 1024
+const ROLE_HEAD = 256 * 1024
+const QUIET = 5 * 60_000 // silent for longer with no tool open: it is gone
+const TOOL_MAX = 60 * 60_000 // inside one tool call for longer: it is gone too
+const COMMAND_MAX = 30 * 60_000 // a command: of 40,126 real ones the slowest answer came after 28.8 minutes, waiting included
+const COMMANDS = new Set(['Bash', 'PowerShell'])
+const ODD = 15_000 // unreadable for this long: not half written, but a shape this file does not know
+const WOKEN = 5000 // written this long after its finished mark: a message woke it again
+const RECENT = 120_000 // how long an ended run stays among the runs: its report, the huddle after a set of jobs, its pay
+const ROSTER_TTL = 10_000
+const ROSTER_MAX = 400
+const BUDGET = 120 // ms one look may spend opening agent files: 279 of them took 3.4 s the first time
+const ROSTER_DEPTH = 3
+const KEEP_MESSAGES = 6
+
+const list = dir => {
+  try {
+    return fs.readdirSync(dir, { withFileTypes: true })
+  } catch {
+    return []
+  }
+}
+const stat = file => {
+  try {
+    return fs.statSync(file)
+  } catch {
+    return undefined
+  }
+}
+const short = (v, max) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '')
+const keyOf = p => (process.platform === 'win32' ? path.resolve(p).toLowerCase() : path.resolve(p))
+
+function readPart(file, from, length) {
+  const buf = Buffer.alloc(length)
+  const fd = fs.openSync(file, 'r')
+  try {
+    return buf.toString('utf8', 0, fs.readSync(fd, buf, 0, length, from))
+  } finally {
+    fs.closeSync(fd)
+  }
+}
+
+/** An agent definition's header: its name, what it is for, and whether it hands work to other agents. */
+function parseAgentFile(text) {
+  const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/)
+  if (lines[0].trim() !== '---') return undefined
+  const fields = {}
+  let field
+  for (const line of lines.slice(1)) {
+    if (line.trim() === '---') break
+    const top = /^([A-Za-z][\w-]*):\s*(.*)$/.exec(line)
+    if (top) {
+      field = top[1]
+      fields[field] = /^[>|][+-]?\d*$/.test(top[2].trim()) ? '' : top[2].trim()
+    } else if (field && line.trim()) fields[field] = `${fields[field]} ${line.trim()}`.trim()
+  }
+  const plain = v => short((v ?? '').replace(/^(["'])([\s\S]*)\1$/, '$2'), 300)
+  const name = plain(fields.name).slice(0, 80)
+  if (!name) return undefined
+  const lead = /(^|[\s,[(])(Agent|Task)\b/.test(fields.tools ?? '') || /(^|[-_])(ceo|orchestrator|team-lead)$/i.test(name)
+  return { name, about: plain(fields.description), lead }
+}
+
+const textOf = content => (typeof content === 'string' ? content : Array.isArray(content) ? (content.find(b => b?.type === 'text')?.text ?? '') : '')
+
+/** The end of a run's transcript: the tool it is inside, the last tool used, messages in and out, an interruption. */
+function parseRunTail(text, cut = false) {
+  const lines = text.split('\n')
+  if (cut) lines.shift()
+  const open = new Map()
+  const messages = []
+  let tool
+  let interrupted = false
+  let known = 0
+  for (const line of lines) {
+    if (!line.includes('"type":"assistant"') && !line.includes('"type":"user"')) continue
+    let rec
+    try {
+      rec = JSON.parse(line)
+    } catch {
+      continue // cut at the start, or being written right now
+    }
+    const content = rec.message?.content
+    const at = Date.parse(rec.timestamp) || 0
+    if (content !== undefined) known++
+    if (rec.type === 'assistant') {
+      interrupted = false
+      for (const b of Array.isArray(content) ? content : []) {
+        if (b?.type !== 'tool_use') continue
+        tool = short(b.name, 60)
+        open.set(b.id, tool)
+        if (b.name === 'SendMessage' && typeof b.input?.to === 'string') messages.push({ at, to: short(b.input.to, 80) })
+      }
+    } else if (rec.type === 'user') {
+      const results = Array.isArray(content) ? content.filter(b => b?.type === 'tool_result') : []
+      for (const b of results) open.delete(b.tool_use_id)
+      if (results.length) continue
+      const said = textOf(content)
+      const mate = /^\s*<teammate-message[^>]*\bteammate_id="([^"]{1,80})"/.exec(said)
+      if (said.startsWith('[Request interrupted')) interrupted = true
+      else if (rec.origin?.kind === 'coordinator') messages.push({ at, from: 'main' })
+      else if (mate) messages.push({ at, from: mate[1] })
+    }
+  }
+  return { open: [...open.values()].pop(), tool, messages: messages.slice(-KEEP_MESSAGES), interrupted, known }
+}
+
+/** The end of a tab's transcript: which agents it started, and which it recorded as ended or stopped itself. */
+function parseTabTail(text, cut = false) {
+  const lines = text.split('\n')
+  if (cut) lines.shift()
+  const ended = new Map()
+  const started = new Map()
+  for (const line of lines) {
+    if (!line.includes('<task-notification>') && !line.includes('"TaskStop"') && !line.includes('"agentId"')) continue
+    let rec
+    try {
+      rec = JSON.parse(line)
+    } catch {
+      continue
+    }
+    const content = rec.message?.content
+    const at = Date.parse(rec.timestamp) || 0
+    if (rec.type === 'assistant') {
+      for (const b of Array.isArray(content) ? content : []) if (b?.name === 'TaskStop' && typeof b.input?.task_id === 'string') ended.set(b.input.task_id, { at, ok: false })
+    } else if (rec.type === 'user') {
+      if (typeof rec.toolUseResult?.agentId === 'string') started.set(rec.toolUseResult.agentId, at)
+      const note = textOf(content)
+      const id = /<task-notification>[\s\S]*?<task-id>([\w-]{1,80})<\/task-id>/.exec(note)?.[1]
+      const status = /<status>(\w{1,30})<\/status>/.exec(note)?.[1]
+      if (id && status && status !== 'running') ended.set(id, { at, ok: status === 'completed' })
+    }
+  }
+  return { ended, started }
+}
+
+/** 'working', 'done' or 'stopped'. The measurements behind the numbers are in docs/office-tab-design.md. */
+function runState({ finished, wroteAt, markedAt, open, interrupted, ownerStart, ended }, now) {
+  if (ended && wroteAt <= ended.at + WOKEN) return ended.ok ? 'done' : 'stopped'
+  if (finished && wroteAt <= markedAt + WOKEN) return 'done'
+  if (interrupted || wroteAt < ownerStart) return 'stopped'
+  const silent = now - wroteAt
+  return silent < QUIET || (open !== undefined && silent < (COMMANDS.has(open) ? COMMAND_MAX : TOOL_MAX)) ? 'working' : 'stopped'
+}
+
+/** The main folder of the repository a folder is in (a worktree's is where it was made from); itself when in none. */
+function repoOf(dir) {
+  for (let d = path.resolve(dir); ; d = path.dirname(d)) {
+    const git = path.join(d, '.git')
+    const st = stat(git)
+    if (st?.isDirectory()) return d
+    if (st?.isFile()) {
+      let target = ''
+      try {
+        target = /^gitdir:\s*(.+?)\s*$/m.exec(readPart(git, 0, 4096))?.[1] ?? ''
+      } catch {}
+      const main = /^(.*)[\\/]\.git[\\/]worktrees[\\/][^\\/]+$/.exec(target)?.[1]
+      return main ? path.resolve(d, main) : d
+    }
+    if (path.dirname(d) === d) return path.resolve(dir)
+  }
+}
+
+class OfficeReader {
+  constructor({ home = CLAUDE, alive = pidAlive, now = Date.now, tick = () => performance.now(), budget = BUDGET } = {}) {
+    Object.assign(this, { home, alive, now, tick, budget })
+    this.repos = new Map() // folder -> its repository's main folder
+    this.rosters = new Map() // repository -> { at, agents }
+    this.files = new Map() // agent definition -> { stamp, agent }
+    this.metas = new Map() // .meta.json -> { stamp, meta }
+    this.tails = new Map() // run transcript -> { size, info }
+    this.starts = new Map() // run transcript -> when it began
+    this.transcripts = new Map() // session -> its transcript
+    this.roles = new Map() // transcript -> the agent the tab was started as
+    this.told = new Map() // transcript -> { size, ended, started }: what the tab recorded about its agents
+    this.odd = new Map() // a file that cannot be read -> since when
+    this.where = new Map() // run -> its transcript
+  }
+
+  repo(dir) {
+    const k = keyOf(dir)
+    if (!this.repos.has(k)) this.repos.set(k, repoOf(dir))
+    return this.repos.get(k)
+  }
+
+  roster(root) {
+    const hit = this.rosters.get(root)
+    if (hit && this.now() - hit.at < ROSTER_TTL) return hit.agents
+    const agents = new Map()
+    let seen = 0
+    let whole = true // false: out of time, the next look goes on from here
+    const from = this.tick()
+    const walk = (dir, depth) => {
+      for (const f of list(dir)) {
+        const p = path.join(dir, f.name)
+        if (f.isDirectory() && depth < ROSTER_DEPTH) walk(p, depth + 1)
+        if (!f.isFile() || !f.name.endsWith('.md') || ++seen > ROSTER_MAX) continue
+        const st = stat(p)
+        if (!st) continue
+        const stamp = `${st.size}:${st.mtimeMs}`
+        let e = this.files.get(p)
+        if (e?.stamp !== stamp) {
+          whole = whole && this.tick() - from <= this.budget
+          if (!whole) continue
+          try {
+            e = { stamp, agent: parseAgentFile(readPart(p, 0, Math.min(st.size, HEAD))) }
+          } catch {
+            continue
+          }
+          this.files.set(p, e)
+        }
+        if (e.agent && !agents.has(e.agent.name)) agents.set(e.agent.name, e.agent)
+      }
+    }
+    walk(path.join(root, '.claude', 'agents'), 0)
+    const out = [...agents.values()].sort((a, b) => b.lead - a.lead || a.name.localeCompare(b.name))
+    this.rosters.set(root, { at: whole ? this.now() : -Infinity, agents: out })
+    return out
+  }
+
+  /** A tab's transcript sits under the folder it was started in, which is not always the one it works in now. */
+  transcript(s) {
+    const hit = this.transcripts.get(s.id)
+    if (hit) return hit
+    const usual = transcriptFor(this.home, s.cwd, s.id)
+    let file = stat(usual) ? usual : undefined
+    if (!file) {
+      const projects = path.join(this.home, 'projects')
+      file = list(projects).map(d => path.join(projects, d.name, `${s.id}.jsonl`)).find(stat)
+    }
+    if (file) this.transcripts.set(s.id, file)
+    return file ?? usual
+  }
+
+  role(file) {
+    if (this.roles.has(file)) return this.roles.get(file)
+    const size = stat(file)?.size ?? 0
+    if (!size) return undefined
+    let role
+    try {
+      const found = [...readPart(file, 0, Math.min(size, ROLE_HEAD)).matchAll(/^\{"type":"agent-setting","agentSetting":"([^"\\]{1,80})"/gm)]
+      role = found.pop()?.[1]
+    } catch {}
+    if (role || size >= ROLE_HEAD) this.roles.set(file, role)
+    return role
+  }
+
+  meta(file, st) {
+    const stamp = `${st.size}:${st.mtimeMs}`
+    const hit = this.metas.get(file)
+    if (hit?.stamp === stamp) return hit.meta
+    let raw
+    try {
+      raw = JSON.parse(fs.readFileSync(file, 'utf8'))
+    } catch {}
+    if (!raw || typeof raw !== 'object') return undefined
+    const meta = { type: short(raw.agentType, 80) || 'agent', label: short(raw.description, 120), name: short(raw.name, 80), finished: raw.finished === true }
+    this.metas.set(file, { stamp, meta })
+    return meta
+  }
+
+  tail(file, size) {
+    const hit = this.tails.get(file)
+    if (hit?.size === size) return hit.info
+    const n = Math.min(size, TAIL)
+    const info = parseRunTail(readPart(file, size - n, n), size > n)
+    this.tails.set(file, { size, info })
+    return info
+  }
+
+  /** What the tab says about its agents. Added up over time: the end of the file moves on, an ended agent stays ended. */
+  tells(file) {
+    const size = stat(file)?.size ?? 0
+    const e = this.told.get(file) ?? { size: 0, ended: new Map(), started: new Map() }
+    if (size && size !== e.size) {
+      try {
+        const n = Math.min(size, ROLE_HEAD)
+        const now = parseTabTail(readPart(file, size - n, n), size > n)
+        for (const k of ['ended', 'started']) for (const [id, v] of now[k]) e[k].set(id, v)
+        e.size = size
+      } catch {}
+      this.told.set(file, e)
+    }
+    return e
+  }
+
+  startOf(file, st) {
+    if (!this.starts.has(file)) {
+      const at = Date.parse(/"timestamp":"(\d{4}-[^"]{10,30})"/.exec(readPart(file, 0, Math.min(st.size, HEAD)))?.[1])
+      this.starts.set(file, at || st.birthtimeMs)
+    }
+    return this.starts.get(file)
+  }
+
+  /** The runs of one tab: at work or just ended, and the newest ended job of each kind of agent. */
+  runs(tab, dir, out, old, lastJobs, told, odd) {
+    const now = this.now()
+    const files = new Set()
+    const scan = folder => {
+      for (const f of list(folder)) {
+        if (!f.isFile() || !/^agent-[\w-]+\.jsonl$/.test(f.name)) continue
+        const file = path.join(folder, f.name)
+        const id = f.name.slice('agent-'.length, -'.jsonl'.length)
+        const metaFile = path.join(folder, `agent-${id}.meta.json`)
+        const [st, mt] = [stat(file), stat(metaFile)]
+        const meta = mt && this.meta(metaFile, mt)
+        files.add(id)
+        this.where.set(id, file)
+        if (st?.size && !meta && now - st.mtimeMs < QUIET) odd.add(file)
+        if (!st?.size || !meta) continue
+        const base = { finished: meta.finished, wroteAt: st.mtimeMs, markedAt: mt.mtimeMs, ownerStart: tab.startedAt, ended: told.ended.get(id) }
+        try {
+          // Only a run that could be at work is opened.
+          const maybe = runState({ ...base, open: '' }, now) === 'working'
+          const info = maybe ? this.tail(file, st.size) : { messages: [] }
+          // A cut tail can be one long tool result: nothing to read there, yet nothing wrong.
+          if (maybe && !info.known && st.size <= TAIL) odd.add(file)
+          const state = maybe ? runState({ ...base, open: info.open, interrupted: info.interrupted }, now) : runState(base, now)
+          if (state !== 'working') {
+            if (!(lastJobs[meta.type]?.at > st.mtimeMs)) lastJobs[meta.type] = { label: meta.label, at: st.mtimeMs }
+            if (now - st.mtimeMs > RECENT) {
+              old.push({ file, st, run: { id, type: meta.type, label: meta.label, tab: tab.id, state } })
+              continue
+            }
+          }
+          const run = { id, type: meta.type, name: meta.name, label: meta.label, tab: tab.id, state, startedAt: this.startOf(file, st), wroteAt: st.mtimeMs, tool: info.tool, messages: info.messages }
+          if (state !== 'working') run.endedAt = st.mtimeMs
+          out.push(run)
+        } catch {
+          // gone or locked between the listing and the read: the next look has it
+        }
+      }
+    }
+    scan(dir)
+    for (const d of list(path.join(dir, 'workflows'))) if (d.isDirectory()) scan(path.join(dir, 'workflows', d.name))
+    for (const [id, at] of told.started) if (!files.has(id) && now - at < QUIET) odd.add(`${dir}:${id}`)
+  }
+
+  /**
+   * What a job was and what came of it: the text it was given and its last report. For the huddle (huddle.js) alone;
+   * no snapshot holds it.
+   */
+  story(id) {
+    const file = this.where.get(id)
+    const size = file && stat(file)?.size
+    if (!size) return undefined
+    try {
+      const lines = (from, length) => readPart(file, from, length).split('\n').flatMap(l => {
+        if (!l.includes('"type":"user"') && !l.includes('"type":"assistant"')) return []
+        try {
+          return [JSON.parse(l)]
+        } catch {
+          return [] // cut
+        }
+      })
+      const asked = textOf(lines(0, Math.min(size, HEAD)).find(r => r.type === 'user')?.message?.content)
+      const blocks = lines(Math.max(0, size - TAIL), Math.min(size, TAIL)).filter(r => r.type === 'assistant' && Array.isArray(r.message?.content)).flatMap(r => r.message.content)
+      const handed = blocks.filter(b => b?.type === 'tool_use' && b.name === 'SubagentHandback' && typeof b.input?.message === 'string').pop()?.input.message
+      return { asked, said: handed ?? blocks.filter(b => b?.type === 'text' && b.text?.length > 60).pop()?.text ?? '' }
+    } catch {
+      return undefined
+    }
+  }
+
+  /** When the ended ones began, the newest first. Each is opened once; what the budget leaves out, the next look has. */
+  past(old) {
+    const from = this.tick()
+    const out = []
+    for (const { file, st, run } of old.sort((a, b) => b.st.mtimeMs - a.st.mtimeMs)) {
+      if (!this.starts.has(file) && this.tick() - from > this.budget) break
+      try {
+        out.push({ ...run, startedAt: this.startOf(file, st), endedAt: st.mtimeMs })
+      } catch {
+        // gone since the listing
+      }
+    }
+    return out
+  }
+
+  /**
+   * One repository's office. `folders` are the window's own; `pick` is a repository key from an earlier
+   * snapshot, used only while it is still on the list.
+   */
+  snapshot({ folders = [], pick } = {}) {
+    const sessions = readSessions(this.home, this.alive)
+    const repos = new Map()
+    const add = (root, own) => {
+      const key = keyOf(root)
+      if (!repos.has(key)) repos.set(key, { key, root, label: path.basename(root) || root, own, tabs: 0 })
+      return repos.get(key)
+    }
+    for (const f of folders) add(this.repo(f), true)
+    const placed = sessions.map(s => ({ s, repo: add(this.repo(s.cwd), false) }))
+    for (const p of placed) p.repo.tabs++
+    const all = [...repos.values()].sort((a, b) => b.own - a.own || a.label.localeCompare(b.label))
+    const repo = repos.get(pick) ?? all.find(r => r.own && (r.tabs || this.roster(r.root).length)) ?? [...all].sort((a, b) => b.tabs - a.tabs)[0]
+    const tabs = []
+    const runs = []
+    const old = []
+    const lastJobs = Object.create(null)
+    const odd = new Set()
+    for (const { s } of placed.filter(p => p.repo === repo)) {
+      const file = this.transcript(s)
+      const tab = { id: s.id, title: tabFacts(file).title ?? s.name, role: this.role(file), status: s.status, waitingFor: s.waitingFor, startedAt: s.startedAt }
+      tabs.push(tab)
+      this.runs(tab, path.join(file.slice(0, -'.jsonl'.length), 'subagents'), runs, old, lastJobs, this.tells(file), odd)
+    }
+    for (const k of this.odd.keys()) if (!odd.has(k)) this.odd.delete(k)
+    for (const k of odd) if (!this.odd.has(k)) this.odd.set(k, this.now())
+    return {
+      repo: repo && { key: repo.key, label: repo.label },
+      repos: all.map(({ key, label, tabs: n }) => ({ key, label, tabs: n })),
+      roster: repo ? this.roster(repo.root) : [],
+      tabs,
+      runs: runs.sort((a, b) => (a.id < b.id ? -1 : 1)),
+      past: this.past(old),
+      lastJobs,
+      unreadable: [...this.odd.values()].filter(since => this.now() - since >= ODD).length,
+      now: this.now(),
+    }
+  }
+}
+
+module.exports = { OfficeReader, parseAgentFile, parseRunTail, repoOf, runState }

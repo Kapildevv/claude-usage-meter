@@ -1,5 +1,61 @@
 # Changelog
 
+## 0.9.1
+
+- **Office tab: one CEO, however many tabs are open.** It stands for all of them: a raised hand and an amber "!" while any tab waits for you, a green dot while any works.
+  Which tab waits is still named at the top, and hovering the CEO lists them all.
+- **Fixed:** in the Office tab the steam of a coffee drifted over the face of whoever drank it. It now fades while the cup is at the mouth.
+
+## 0.9.0
+
+- **Office tab: phones.** Everyone has one, and nobody walks for a talk between two or for the salary any more. Those on one call have
+  the same number on their phones and a dotted line between them, in a colour of its own; the lines run between the desks and cross no
+  face and no name. On the phone with a CEO there is no line: **CEO** stands beside the agent.
+- **Office tab: HR has a small room in the corner** and calls people to pay them. The desks now have the whole width of the floor.
+- **Office tab: a huddle when a set of jobs is over**, that is, jobs given out at the same time. Everyone who had one of them meets the CEO. Below the picture stands which jobs
+  did not finish.
+- **Office tab: the gaps.** For that huddle Claude (Haiku) is asked once what was not done, not tested or left for later, from the jobs
+  and their reports. This is the first thing in the tab that uses tokens: about 6,000 for a set of jobs, at most 20 times a day and
+  once in five minutes over all windows, and only while the tab is visible. `claudeUsageMeter.officeHuddlesPerDay` changes the number;
+  0 switches it off.
+- **Office tab: a coffee is drunk, not poured out.** The arm has an elbow now: the cup goes up level, meets the mouth and is tilted only
+  there, and everyone drinks at a moment of their own.
+- **Fixed:** the cloud of someone in the second row covered the name on the desk before them.
+
+## 0.8.0
+
+- **Office tab: a finer picture.** Shaded people with faces, larger than before; wood, tile and carpet; walls, windows, chairs, a
+  sofa and plants, with light and shadow. Still drawn by the page itself: no images and no library.
+- **Office tab: a meeting room for everyone.** It is the biggest room, with a long table and a chair for each agent and each
+  CEO; a big team gets back rows. When two or more agents of one tab are in it at once, their CEO joins the huddle.
+- **Office tab: HR.** Every office has one. After an agent has handed back its report it goes to HR, is paid, and is happy for two
+  seconds; nobody else is. A failed or stopped job earns nothing. For show: HR is not an agent and is in no count.
+- **Office tab: a dead agent turns red sooner.** One that failed, or that its tab stopped, at the next look. One that vanished
+  inside a command after 30 minutes, not 60: of 40,126 real
+  commands the slowest answer came after 28.8, waiting included.
+- **Office tab: it says so when it cannot read an agent's records**, for example after a Claude Code update changed them.
+
+## 0.7.1
+
+- **Office tab: a dot on everyone.** Green while actively working, red otherwise. Shirts no longer carry the state.
+- **Office tab: idle agents sit at their own desks.** Up to four at a time go to the cafeteria for a coffee, one leaving and
+  one coming back every minute. That is only for show: Claude Code records no breaks.
+
+## 0.7.0
+
+- **Added: the Office tab** (**Claude: Show Agent Office**, or click the new building icon in the status bar). The agents of
+  the repository you have open, drawn as an office:
+  - **Work stations:** an agent at work is green and sits at its desk. **Cafeteria:** an idle one is red.
+  - **CEO office:** one figure per open Claude Code tab; amber with a raised hand while it waits for you.
+  - **Meeting room:** where an agent is given a job and hands back its report.
+  - **Gate:** helpers that are not among the repository's own agents (`.claude/agents`) come in and leave here.
+  - **A cloud** over two figures means a job, a report or a message just passed between them.
+  - Below the picture: who is at work, on what, doing what, and for how long. Another repository: pick it at the top.
+- It reads Claude Code's own files every 2 seconds while the tab is visible, and nothing while it is not. No tokens, no
+  process started, nothing sent anywhere. It shows agent names, the short job labels Claude gives them and tool names:
+  no prompts, commands, file names or message text.
+- Turn the icon off with `claudeUsageMeter.officeItem`.
+
 ## 0.6.1
 
 - **Robot tab: why a tab waits.** A waiting tab now says what it waits on, as Claude Code records it: `Waiting

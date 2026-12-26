@@ -14,6 +14,7 @@ const path = require('path')
 const f = require('./format.js')
 const planTab = require('./plan/panel.js')
 const robotTab = require('./robot/panel.js')
+const officeTab = require('./office/panel.js')
 const { Monitor } = require('./plan/monitor.js')
 const status = require('./plan/status.js')
 
@@ -182,13 +183,16 @@ function activate(context) {
   })
   context.subscriptions.push({ dispose: () => monitor.dispose() }, out)
 
-  // The Robot tab (robot/) stands alone: its own reader and status bar item. A fault in it never stops the meter.
-  try {
-    robotTab.register(context)
-  } catch (err) {
+  // The Robot tab (robot/) and the Office tab (office/) stand alone: each has its own reader and status bar
+  // item. A fault in one never stops the meter or the other.
+  for (const [name, tab] of [['Robot', robotTab], ['Office', officeTab]]) {
     try {
-      out.appendLine(`Robot tab not started: ${err?.message ?? err}`)
-    } catch {}
+      tab.register(context)
+    } catch (err) {
+      try {
+        out.appendLine(`${name} tab not started: ${err?.message ?? err}`)
+      } catch {}
+    }
   }
 
   const item = vscode.window.createStatusBarItem('claudeUsageMeter', vscode.StatusBarAlignment.Right, 1000)

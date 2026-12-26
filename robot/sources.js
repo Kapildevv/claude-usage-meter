@@ -57,6 +57,7 @@ function pidAlive(pid) {
  */
 function readSessions(home = CLAUDE, alive = pidAlive) {
   const dir = path.join(home, 'sessions')
+  const own = path.resolve(home, 'usage-meter', 'huddles').toLowerCase() // the Office tab's own short calls (office/huddle.js)
   const out = []
   for (const name of names(dir)) {
     if (!name.endsWith('.json')) continue
@@ -66,6 +67,7 @@ function readSessions(home = CLAUDE, alive = pidAlive) {
     if (!Number.isInteger(rec.pid) || rec.pid <= 0) continue
     if (typeof rec.sessionId !== 'string' || !SESSION_ID.test(rec.sessionId)) continue
     if (typeof rec.cwd !== 'string' || !rec.cwd) continue
+    if (path.resolve(rec.cwd).toLowerCase() === own) continue
     if (!alive(rec.pid)) continue
     const status = rec.status === 'busy' || rec.status === 'waiting' ? rec.status : 'idle'
     out.push({
@@ -76,6 +78,7 @@ function readSessions(home = CLAUDE, alive = pidAlive) {
       // Why it waits ('permission prompt', 'input needed', ...); model.js shows known words only.
       waitingFor: status === 'waiting' && typeof rec.waitingFor === 'string' ? rec.waitingFor.slice(0, 40) : '',
       last: num(rec.statusUpdatedAt) || num(rec.updatedAt) || num(rec.startedAt),
+      startedAt: num(rec.startedAt), // when its process started: the Office tab's test for a dead agent
     })
   }
   return out
