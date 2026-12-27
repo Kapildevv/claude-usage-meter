@@ -57,7 +57,20 @@ of names, never of ages; what was so when the tab was opened is no news; it has 
 **Instant** (`office/watch.js`). A change in `~/.claude/sessions` or `projects` starts a look after 40 ms, at most four a second, and always one after the last change.
 Measured on 5 open tabs: 13 to 27 ms for a look, 14 ms for the manager's at everyone. The look every 2 s stays for what a watcher misses.
 
-**Walking.** Up: the back. Sideways: the face turned that way. Down and standing: the front. The turn is a timer at each corner of the way, so it can come a few frames late.
+**Walking.** Up: the back. Sideways: the face turned that way. Down and standing: the front. Which way someone looks is asked of the walk itself for every picture drawn (`legAt`). Until 0.11.0 a timer turned them at each corner: on a busy computer it came late, and they walked up with the face to us. `SLOW=6` on the picture scenes shows it: six complaints for 0.10.0, none now. The turn still waits for the next picture the page draws: with `SLOW=6` and two more heavy programs beside it, one run complained twice.
+
+**Work you can see** (0.11.0). `DOING` in `media/office.js` is one table for the words and the picture: a tool's name gives both. It is the *last* tool, not the one still open: an
+agent between two tools goes on with what it did. Measured on the 215 newest records, 10,038 calls: 79% commands, 8% reading, 3% searching, 0.6% edits, 9% other. So most desks show green
+text. Telling a command that reads from one that builds would mean reading the command, and the README promises that none is kept: the owner's decision. It stays with one kind of work for 42 s
+(median); one change in ten comes within a second, so what appears is faded in.
+The big screen shows us its back, so there is a small second one that is turned to us. Without motion (a setting of the system) the things are still there.
+Not shown: on the phone (both hands are taken), in the meeting room, on the way. A desk starts when its owner has sat down.
+
+**Day and night** (0.11.0). `daylight(hour)` gives how dark it is (0 to 1) and two colours of the sky; the page asks its own clock every 20 s, because the panel sends nothing while the office
+stays the same. The hours are fixed: the page does not know where the computer stands. The dark lies on the floor and on whoever is idle, not on the desks (the silver would turn grey) and
+not on the signs. `inTheDark(f)` says who: nobody in the cafeteria or the meeting room, which are lit as soon as one is in them, and never a CEO who waits for you: a light goes on
+over it, because that figure is what the tab is there to show. The manager has no lamp; its bubble is read, not its face. A light theme gets less of it: the scene `work` measures every name against its background and wants 4.5 to 1.
+Whoever is in the dark is dimmed with a CSS filter. Processor time without a graphics card (`tools/office-cost.js`): by day as much as 0.10.0, by night a tenth to a fifth more. The frames stay at 16.7 ms by day and by night.
 
 ## Working or not
 Measured with this rule on 1,087 agent records on 26 Dec 2026: 81 had no `finished` mark; it found 6 at work and 75 dead.

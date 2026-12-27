@@ -1,7 +1,8 @@
 // node tools/office-look.js <this folder> <empty folder>: plays the office with made-up agents in a real browser, takes
 // pictures, and fails on what the unit tests cannot see: a page error, a name nobody can read, someone walking for a talk
 // that is a phone call, two ends of a call with different numbers, joy for someone who is not being paid, a cup that comes from
-// nowhere. SCALE=2: finer pictures. A third argument plays one scene only: calls, back, coffee, huddle, manager or real. Three at a time side by side,
+// nowhere, a desk that shows other work than its agent's, a name lost in the dark. SCALE=2: finer pictures. The page's clock stands at
+// 11:00 (HOUR=22 for another); the scene `work` has hours of its own. SLOW=6: the page gets a sixth of the processor, as on a busy computer. A third argument plays one scene only: calls, back, coffee, huddle, manager, work or real. Three at a time side by side,
 // each with an empty folder of its own; all six at once are too much for `calls`, which measures two seconds.
 const fs = require('fs')
 const path = require('path')
@@ -18,7 +19,7 @@ const themes = {
 }
 for (const [t, colours] of Object.entries(themes)) {
   const vars = Object.entries({ ...colours, 'font-family': 'Segoe UI', 'font-size': '13px' }).map(([k, v]) => `--vscode-${k}:${v}`).join(';')
-  fs.writeFileSync(`${T}/office-${t}.html`, `<!doctype html><html><head><meta charset=utf-8><style>:root{${vars}}</style><link rel=stylesheet href="file:///${X}/media/plan.css"><link rel=stylesheet href="file:///${X}/media/office.css"></head>${body}<script>window.sent=[];window.acquireVsCodeApi=()=>({postMessage:m=>sent.push(m)})</script><script src="file:///${X}/media/office.js"></script></body></html>`)
+  fs.writeFileSync(`${T}/office-${t}.html`, `<!doctype html><html><head><meta charset=utf-8><style>:root{${vars}}</style><link rel=stylesheet href="file:///${X}/media/plan.css"><link rel=stylesheet href="file:///${X}/media/office.css"></head>${body.replace('class="office"', `class="office vscode-${t}"`)}<script>window.sent=[];window.acquireVsCodeApi=()=>({postMessage:m=>sent.push(m)})</script><script src="file:///${X}/media/office.js"></script></body></html>`)
 }
 
 const roster = ['ceo', 'code-fixer', 'code-reviewer', 'dashboard-designer', 'data-analyst', 'flutter-architect', 'flutter-frontend-designer', 'handoff-writer', 'qa-tester', 'reconciliation-expert', 'release-engineer', 'researcher'].map(name => ({ name, about: `${name} does its part`, lead: name === 'ceo' }))
@@ -41,12 +42,15 @@ function office(repo = 'shop-app') {
 
 ;(async () => {
   const browser = await chromium.launch({ args: process.env.GPU === '1' ? ['--use-angle=d3d11', '--force_high_performance_gpu', '--ignore-gpu-blocklist'] : [] })
-  const open = async (theme, width, still) => {
+  const open = async (theme, width, still, hour = +(process.env.HOUR || 11)) => {
     const p = await browser.newPage({ viewport: { width, height: 900 }, deviceScaleFactor: +process.env.SCALE || 1 })
     if (still) await p.emulateMedia({ reducedMotion: 'reduce' })
+    // Only the hour the light goes by: the time itself stays right.
+    await p.addInitScript(h => { Date.prototype.getHours = () => Math.floor(h); Date.prototype.getMinutes = () => Math.round((h % 1) * 60) }, hour)
     p.on('pageerror', e => wrong.push(`page error: ${e.message}`))
     p.on('console', m => m.type() === 'error' && wrong.push(`page error: ${m.text()}`))
     await p.goto(`file:///${T}/office-${theme}.html`)
+    if (process.env.SLOW) await (await p.context().newCDPSession(p)).send('Emulation.setCPUThrottlingRate', { rate: +process.env.SLOW })
     return p
   }
   const send = (p, model) => p.evaluate(m => window.postMessage({ type: 'office', model: m }, '*'), model)
@@ -231,8 +235,8 @@ function office(repo = 'shop-app') {
   }
 
   /** Someone goes for a coffee: up with their back to us, to the machine, a cup made there, and only then to their place to drink it. */
-  const fetch = async theme => {
-    const p = await open(theme, 960)
+  const fetch = async (theme, hour) => {
+    const p = await open(theme, 960, false, hour)
     const o = office()
     await send(p, o.look(0, {}))
     await p.waitForTimeout(300)
@@ -334,6 +338,116 @@ function office(repo = 'shop-app') {
     await p.close()
   }
 
+  /** Each desk shows what its agent does and nobody else's; the light goes by the clock, and every name can be read in it. */
+  const work = async (theme, hour, still) => {
+    const where = `work ${theme} ${hour}:00`
+    const p = await open(theme, 1000, still, hour)
+    const o = office()
+    const tools = { 'code-fixer': 'Edit', 'code-reviewer': 'Read', 'data-analyst': 'Bash', 'flutter-architect': 'Grep', 'qa-tester': undefined, 'release-engineer': 'mcp__site__open', 'reconciliation-expert': 'PowerShell' }
+    const runs = Object.entries(tools).map(([name, tool], i) => o.run(`w${i}`, name, `Job of ${name}`, { tool }))
+    await send(p, o.look(0, { runs }))
+    // What appears is moved and faded in. A busy computer starts that late: wait for the end of it, not for a time.
+    const ready = async () => {
+      await p.waitForTimeout(150)
+      await p.waitForFunction(() => !document.getAnimations().some(a => a.animationName === 'lift' || a.transitionProperty), undefined, { timeout: 10_000 })
+    }
+    await ready()
+    const props = () => p.evaluate(() => {
+      const shown = n => { const s = n && getComputedStyle(n); return !!s && s.display !== 'none' && s.visibility !== 'hidden' && +s.opacity > 0.9 }
+      const out = {}
+      for (const f of document.querySelectorAll('.fig')) out[f.querySelector('.name').textContent] = ['book', 'lens', 'muse'].filter(c => shown(f.querySelector(`.${c}`)))
+      for (const d of document.querySelectorAll('.desk:not(.boss)')) {
+        const name = d.querySelector('.label').textContent
+        const open = d.querySelector('.lid').getBoundingClientRect().height > 8
+        if (name && open) (out[name] ??= []).push(shown(d.querySelector('.page')) ? 'page' : 'term')
+        if (name && !d.querySelector('.rim')) out[name].push('no screen')
+      }
+      return Object.fromEntries(Object.entries(out).filter(([, v]) => v.length))
+    })
+    const want = { 'code-fixer': ['page'], 'code-reviewer': ['book'], 'data-analyst': ['term'], 'flutter-architect': ['lens'], 'qa-tester': ['muse'], 'reconciliation-expert': ['term'] }
+    const sorted = x => Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1)))
+    same(`${where}: what each desk shows`, sorted(await props()), sorted(want))
+    // The light: over those at work, and only when it is dark.
+    const lights = await p.evaluate(() => ({ dark: +getComputedStyle(document.body).getPropertyValue('--dark'), on: [...document.querySelectorAll('.pool')].filter(e => +getComputedStyle(e).opacity > 0.05).map(e => e.dataset.for) }))
+    const night = hour >= 20 || hour < 5
+    check(night ? lights.dark === 1 : hour > 8 && hour < 16 ? lights.dark === 0 : lights.dark > 0 && lights.dark < 1, `${where}: dark is ${lights.dark}`)
+    if (night || !lights.dark) same(`${where}: lights over desks`, lights.on.filter(k => k.startsWith('desk')).length, night ? 7 : 0)
+    await covered(p, where)
+    await shot(p, `15-work-${theme}-${hour}`)
+    // How well the names stand out: their colour against what lies behind them, the words themselves taken away.
+    const words = await p.evaluate(() => [...document.querySelectorAll('.desk .label, .floor .sign, .fig .name')].filter(n => n.textContent && getComputedStyle(n).display !== 'none').map(n => {
+      const range = document.createRange()
+      range.selectNodeContents(n)
+      const r = range.getBoundingClientRect()
+      const s = getComputedStyle(n)
+      return r.width && { text: n.textContent, colour: n.namespaceURI.endsWith('svg') ? s.fill : s.color, x: r.x + scrollX, y: r.y + scrollY, w: r.width, h: r.height }
+    }).filter(Boolean))
+    const hidden = await p.addStyleTag({ content: '.desk .label, .fig .name { color: transparent !important } .floor .sign { fill: transparent !important }' })
+    const bare = (await p.screenshot({ fullPage: true })).toString('base64')
+    await hidden.evaluate(n => n.remove())
+    const poor = await p.evaluate(async ({ bare, words }) => {
+      const img = new Image()
+      img.src = `data:image/png;base64,${bare}`
+      await img.decode()
+      const c = Object.assign(document.createElement('canvas'), { width: img.width, height: img.height })
+      const g = c.getContext('2d', { willReadFrequently: true })
+      g.drawImage(img, 0, 0)
+      const k = img.width / document.documentElement.clientWidth
+      const rgb = colour => { g.fillStyle = colour; g.fillRect(0, 0, 1, 1); return [...g.getImageData(0, 0, 1, 1).data].slice(0, 3) }
+      const lum = v => v.map(x => ((x /= 255) <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)).reduce((s, x, i) => s + x * [0.2126, 0.7152, 0.0722][i], 0)
+      return words.map(w => {
+        const d = g.getImageData(Math.round(w.x * k), Math.round(w.y * k), Math.max(1, Math.round(w.w * k)), Math.max(1, Math.round(w.h * k))).data
+        const sum = [0, 0, 0]
+        for (let i = 0; i < d.length; i += 4) for (const j of [0, 1, 2]) sum[j] += d[i + j]
+        const [a, b] = [lum(sum.map(x => x / (d.length / 4))), lum(rgb(w.colour))]
+        return { text: w.text, contrast: +((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)).toFixed(1) }
+      }).sort((a, b) => a.contrast - b.contrast)
+    }, { bare, words })
+    console.log(`${where}: ${words.length} names and signs, the faintest ${JSON.stringify(poor[0])}`)
+    check(poor[0].contrast >= 4.5, `${where}: hard to read: ${JSON.stringify(poor.filter(w => w.contrast < 4.5))}`)
+    // Another tool, then a talk: the picture follows at once, and on the phone no hand is left for a book.
+    const next = runs.map(r => (r.type === 'data-analyst' ? { ...r, tool: 'Read', messages: [{ at: o.now + 1000, to: 'code-reviewer' }] } : r))
+    await send(p, o.look(1000, { runs: next }))
+    await ready()
+    let now = await props()
+    same(`${where}: on the phone`, [now['data-analyst'], now['code-reviewer']], [undefined, undefined])
+    await send(p, o.look(MEET + 1000, { runs: next }))
+    await ready()
+    now = await props()
+    same(`${where}: from a command to a file`, [now['data-analyst'], now['code-reviewer']], [['book'], ['book']])
+    // A helper comes in by the gate: its desk stays dark and shut until it sits there.
+    const all = still ? next : [...next, o.run('w9', 'Explore', 'Look around', { startedAt: o.now - 60e3 })]
+    if (!still) {
+      await send(p, o.look(1000, { runs: all }))
+      await p.waitForTimeout(300)
+      const desk = () => p.evaluate(() => { const d = [...document.querySelectorAll('.desk')].find(x => x.querySelector('.label').textContent === 'Look around'); return [d?.classList.contains('on'), d?.dataset.act] })
+      same(`${where}: nobody there yet`, await desk(), [false, ''])
+      await settled(p)
+      same(`${where}: now at work`, await desk(), [true, 'run'])
+    }
+    // By night the only tab waits for you: its CEO stands in the light, like whoever is in a room that is lit. Only those who sit idle at a desk are in the dark.
+    if (night) {
+      o.manager = { ...o.manager, say: 'facts', facts: [{ kind: 'waits', repo: 'shop-app', who: CEO.title, needs: 'a permission' }] }
+      await send(p, o.look(1000, { runs: all, tabs: [{ ...CEO, status: 'waiting', waitingFor: 'permission prompt' }] }))
+      await settled(p)
+      await ready()
+      const seen = await p.evaluate(() => {
+        const dim = f => getComputedStyle(f.querySelector('.person')).filter !== 'none'
+        const figs = [...document.querySelectorAll('.fig')]
+        const ceo = figs.find(f => f.dataset.place === 'ceo')
+        return {
+          ceo: [ceo.dataset.state, dim(ceo) ? 'dimmed' : 'bright', +getComputedStyle(document.querySelector('.pool[data-for="ceo:0"]')).opacity > 0.05 ? 'light on' : 'light off'],
+          dimmedInTheLight: figs.filter(f => ['cafe', 'meeting'].includes(f.dataset.place) && dim(f)).map(f => f.querySelector('.name').textContent),
+          inTheCafe: figs.filter(f => f.dataset.place === 'cafe').length > 0,
+          idleAtDesksDimmed: figs.filter(f => f.dataset.place === 'desk' && f.dataset.lit === 'off').every(dim),
+        }
+      })
+      same(`${where}: who is in the dark`, seen, { ceo: ['waiting', 'bright', 'light on'], dimmedInTheLight: [], inTheCafe: true, idleAtDesksDimmed: true })
+      await shot(p, `16-waits-at-night-${theme}`)
+    }
+    await p.close()
+  }
+
   /** The repositories with an open tab on this computer, whatever they are. */
   const real = async (theme, n, width) => {
     const reader = new OfficeReader()
@@ -411,9 +525,10 @@ function office(repo = 'shop-app') {
   const scenes = {
     calls: () => [calls('dark', 960), calls('light', 1240)],
     back: () => [lookBack('dark', 960), lookBack('light', 860)],
-    coffee: () => [coffee('dark'), coffee('light'), tabs(), fetch('dark'), fetch('light')],
+    coffee: () => [coffee('dark'), coffee('light'), tabs(), fetch('dark', 22), fetch('light')],
     manager: () => [manager('dark', 900), manager('light', 560), manager('light', 1240)],
     huddle: () => [huddle('dark', 960), huddle('light', 860, true)],
+    work: () => [work('dark', 11), work('dark', 22), work('light', 11), work('light', 22), work('light', 18.25, true)],
     real: () => [real('light', 0, 1000), real('dark', 1, 900)],
   }
   const [first] = await Promise.all(Object.entries(scenes).flatMap(([name, play]) => (!only || only === name ? play() : [])))

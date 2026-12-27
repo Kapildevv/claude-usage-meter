@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.11.0
+
+- **Office tab: work you can see.** Each desk shows what its agent is doing: green text on a small second screen for a command, a page that fills up for
+  an edit, a book for reading, a magnifying glass for a search, a hand at the chin before the first tool. Any other tool is work at the computer. It comes from the name of the
+  tool alone and uses no tokens.
+- **Office tab: day and night.** The sky in the windows and the light in the rooms follow your computer's clock: light from 8:00 to 16:45, dark from 19:30 to 5:15. In
+  the evening the light is on over everyone at work, over a CEO who waits for you, and in the rooms that are in use.
+- **Office tab: lighter screens on the desks**, nearly white and matte. They were grey, with a green light on the back; the dot on each agent says the same.
+- **Fixed:** the light at a helper's desk went on while the helper was still at the gate.
+- **Fixed:** while the computer was busy, people could walk up a few steps with their face to you. They now turn at the corner, with the next picture the page draws.
+
 ## 0.10.0
 
 - **Office tab: the office manager.** A figure at the end of the corridor watches the tabs and agents of every repository and tells you in a

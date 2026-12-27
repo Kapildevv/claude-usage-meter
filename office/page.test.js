@@ -2,7 +2,7 @@
 'use strict'
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { asked, doing, facing, factWords, floorKey, inLine, layout, line, move, route, saying, span, spotOf, wire } = require('../media/office.js')
+const { act, asked, daylight, doing, facing, factWords, floorKey, inLine, inTheDark, layout, legAt, line, move, route, saying, span, spotOf, wire } = require('../media/office.js')
 
 const figure = (key, place, seat, desk) => ({ key, place, seat, desk })
 const model = (over = {}) => ({ desks: 8, plates: Array(8).fill(''), seats: { ceo: 1, cafe: 4, meeting: 0 }, figures: [], ...over })
@@ -80,6 +80,51 @@ test('what an agent is doing, in plain words', () => {
   assert.equal(doing({ tool: 'SomethingNew' }), 'Using SomethingNew')
   assert.equal(doing({ reporting: true }), 'Handing back its report')
   assert.equal(doing({}), 'Thinking')
+})
+
+test('the desk shows the kind of work, and only for someone at work at their desk', () => {
+  const at = (tool, over) => act({ place: 'desk', state: 'working', tool, ...over })
+  for (const tool of ['Edit', 'Write', 'NotebookEdit']) assert.equal(at(tool), 'edit', tool)
+  for (const tool of ['Bash', 'PowerShell', 'Monitor', 'BashOutput']) assert.equal(at(tool), 'run', tool)
+  for (const tool of ['Read', 'Skill', 'WebFetch']) assert.equal(at(tool), 'read', tool)
+  for (const tool of ['Grep', 'Glob', 'LS', 'ToolSearch', 'WebSearch']) assert.equal(at(tool), 'find', tool)
+  assert.equal(at(undefined), 'think') // given a job, no tool used yet
+  // Anything else is work at the computer, and no more is claimed.
+  for (const tool of ['mcp__claude-in-chrome__navigate', 'SomethingNew', 'Agent', 'SendMessage', 'constructor']) assert.equal(at(tool), 'use', tool)
+  assert.equal(at('Edit', { state: 'idle' }), undefined)
+  assert.equal(at('Edit', { place: 'meeting' }), undefined)
+  assert.equal(at(undefined, { reporting: true }), undefined) // on the phone with the CEO
+})
+
+test('day and night: light at noon, dark at midnight, and no jump in between', () => {
+  assert.equal(daylight(12).dark, 0)
+  for (const h of [0, 3, 22, 23.99]) assert.equal(daylight(h).dark, 1, `${h}`)
+  for (const h of [6.5, 18.25]) assert.ok(daylight(h).dark > 0.2 && daylight(h).dark < 0.8, `${h}`)
+  const channels = c => /^rgb\((\d+), (\d+), (\d+)\)$/.exec(c).slice(1).map(Number)
+  for (let m = 0; m < 1440; m++) {
+    const [a, b] = [daylight(m / 60), daylight(((m + 1) % 1440) / 60)]
+    assert.ok(Math.abs(a.dark - b.dark) < 0.02, `dark at minute ${m}`)
+    for (const k of ['high', 'low']) channels(a[k]).forEach((v, i) => assert.ok(v <= 255 && Math.abs(v - channels(b[k])[i]) <= 4, `${k} at minute ${m}`))
+  }
+  // The evening sky is warm at the bottom, the one at noon blue.
+  const [red, , blue] = channels(daylight(18.25).low)
+  assert.ok(red > blue)
+  assert.ok(channels(daylight(12).high)[2] > channels(daylight(12).high)[0])
+})
+
+test('by night only the idle sit in the dark: not whoever waits for you, and nobody in a room that is lit', () => {
+  // The one this tab exists to point at: a CEO who waits for you, whether or not another tab works.
+  assert.equal(inTheDark({ kind: 'tab', place: 'ceo', state: 'waiting' }), false)
+  assert.equal(inTheDark({ kind: 'tab', place: 'ceo', state: 'working' }), false)
+  assert.equal(inTheDark({ kind: 'tab', place: 'ceo', state: 'idle' }), true)
+  assert.equal(inTheDark({ place: 'desk', state: 'working' }), false)
+  assert.equal(inTheDark({ place: 'desk', state: 'idle' }), true)
+  // The cafeteria and the meeting room are lit as soon as one is in them: whoever is there is seen.
+  for (const place of ['cafe', 'meeting']) assert.equal(inTheDark({ place, state: 'idle' }), false, place)
+  // No lamp where the manager stands and none over HR's desk unless it pays.
+  assert.equal(inTheDark({ kind: 'manager', place: 'manager', state: 'idle' }), true)
+  assert.equal(inTheDark({ kind: 'hr', place: 'payroll', state: 'idle' }), true)
+  assert.equal(inTheDark({ kind: 'hr', place: 'payroll', state: 'working' }), false)
 })
 
 test('how long: seconds never shown, hours when it gets there', () => {
@@ -266,6 +311,18 @@ test('someone who walks up shows their back, down their face, and sideways looks
   const plan = layout(model(), 900)
   const way = route(plan, plan.desks[7], plan.machine)
   assert.deepEqual(way.slice(1).map((q, i) => facing(way[i], q)), ['left', 'up', 'left', 'up', 'up'])
+})
+
+test('on which leg of the way someone is: at a corner already on the next one, and never past the last', () => {
+  const far = [0, 70, 300, 500] // how far each corner is from the start
+  assert.deepEqual([0, 69.9, 70, 299, 300, 500, 900].map(walked => legAt(far, walked)), [1, 1, 2, 2, 3, 3, 3])
+  assert.equal(legAt([0, 40], 20), 1)
+  // Up the aisle the back shows from the corner on, however late the picture is drawn.
+  const plan = layout(model(), 900)
+  const way = route(plan, plan.desks[7], plan.machine)
+  const reach = way.map((q, i) => way.slice(1, i + 1).reduce((s, r, k) => s + Math.hypot(r.x - way[k].x, r.y - way[k].y), 0))
+  const looks = walked => { const i = legAt(reach, walked); return facing(way[i - 1], way[i]) }
+  assert.deepEqual([looks(reach[1] - 1), looks(reach[1]), looks(reach[1] + 30)], ['left', 'up', 'up'])
 })
 
 test('the coffee machine: a place beside it for whoever is next, and a short queue, inside the cafeteria', () => {

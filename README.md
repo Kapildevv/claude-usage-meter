@@ -105,6 +105,19 @@ have open as an office, and keeps it live:
 | **Corridor** | the office manager, who watches every repository with an open tab, not only this one, and is in no count |
 
 - **The dot** on every figure: green while it is actively working, red when it is not.
+- **What someone is doing** can be seen at the desk. It is the last tool the agent used, by its name; Claude Code records no more than that until the next one.
+
+  | You see | The agent |
+  |---|---|
+  | green text on the small screen | runs or watches a command |
+  | a page that fills up on the small screen | edits or writes a file |
+  | a book | reads a file, a web page or a skill |
+  | a magnifying glass | searches files, tools or the web |
+  | a hand at the chin | has a job, and has not used a tool yet |
+  | none of these, hands on the keyboard | uses any other tool |
+
+  Many agents read and write files with commands, and then you see green text.
+- **Day and night** follow the computer's clock, with the same hours all year. In the evening the light is on over whoever is at work or waits for you.
 - **Phones.** Everyone has one, so nobody leaves the desk for a talk between two. A cloud over a figure means it is talking.
   - On the phone with the CEO: **CEO** stands beside the agent.
   - Two or more others on one call: the same **number** on each phone, and a dotted line between them.

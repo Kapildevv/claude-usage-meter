@@ -47,9 +47,10 @@
 .edge { fill: color-mix(in srgb, var(--wood) 68%, #000); }
 .stone { fill: color-mix(in srgb, #cfd5dd 80%, var(--bg)); }
 .steel { fill: #8f9baa; }
-.silver { fill: #c3c8cf; }
-.silver.low { fill: #a9afb8; }
-.rim { fill: none; stroke: #7c838d; stroke-width: 0.6; }
+.silver { fill: #eceef1; }
+.silver.low { fill: #cdd2d9; }
+.silver.foot { fill: #e2e5ea; }
+.rim { fill: none; stroke: #a7aeb8; stroke-width: 0.6; }
 .frame { fill: color-mix(in srgb, #e6e9ee 60%, var(--bg)); }
 .bar { stroke: color-mix(in srgb, #e6e9ee 60%, var(--bg)); stroke-width: 2; }
 .pole { stroke: #6d7785; stroke-width: 2.4; fill: none; }
@@ -66,8 +67,37 @@
 
 .desk { position: absolute; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; }
 .desk.boss .label { display: none; }
-.lamp { fill: #8d949e; }
-.desk.on .lamp { fill: var(--work); }
+/* The second screen: closed, unless its owner runs a command or edits a file. */
+.lid, .roll { transform-box: view-box; }
+.lid { transform-origin: 16px 25.6px; transform: scaleY(0); }
+.desk:is([data-act='run'], [data-act='edit']) .lid { transform: none; }
+.desk:not([data-act='edit']) .page { visibility: hidden; }
+#stage .glass { overflow: hidden; }
+
+/* What someone holds at the desk. On the phone, both hands are taken. */
+.book, .lens, .muse { display: none; }
+.fig[data-act='read']:not(.walking, .calling) .book, .fig[data-act='find']:not(.walking, .calling) .lens, .fig[data-act='think']:not(.walking, .calling) .muse { display: block; }
+.fig[data-act='read']:not(.walking, .calling) .calm { transform: translateY(0.9px); }
+.fig[data-act='think']:not(.walking, .calling) .calm { transform: translate(0.6px, -0.8px); }
+
+/* Day and night. The page sets how dark it is (0 to 1) and the colours of the sky; how much of the dark is let in depends on
+   the theme, because the names have to stay readable on it. */
+.office { --dark: 0; --high: #76b6e8; --low: #d9f0ff; --night: 0.5; --dim: 0.38; }
+.office:is(.vscode-light, .vscode-high-contrast-light) { --night: 0.19; --dim: 0.2; }
+.high { stop-color: var(--high); }
+.low { stop-color: var(--low); }
+.shine { fill: #fff; fill-opacity: calc(0.35 - var(--dark) * 0.25); }
+.stars { fill: #fff; opacity: calc((var(--dark) - 0.6) * 2.5); }
+.sun { fill: #fff3cf; fill-opacity: calc((1 - var(--dark)) * 0.13); }
+.dark { fill: #060b22; fill-opacity: calc(var(--dark) * var(--night)); }
+.pool { fill: url(#o-pool); opacity: 0; }
+.pool.on { opacity: var(--dark); }
+.pool.wide.on { opacity: calc(var(--dark) * 0.55); }
+.glow, .beam { opacity: 0; }
+.desk.on :is(.glow, .beam) { opacity: var(--dark); }
+.evening .desk .label { color: var(--fg); }
+/* Whoever is idle sits in the dark, but nobody in a lit room and never whoever waits for you. Their desk does not: the silver would turn grey. */
+.evening .fig[data-shade='dark'] .person { filter: brightness(calc(1 - var(--dark) * var(--dim))); }
 .desk .label, .fig .name {
   text-align: center; font-size: 11px; line-height: 15px; max-height: 30px; overflow: hidden; overflow-wrap: anywhere;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
@@ -198,15 +228,24 @@
   .walking .leg.l, .walking .arm.r { animation: step 0.42s ease-in-out infinite alternate; }
   .walking .leg.r, .walking .arm.l { animation: step 0.42s ease-in-out -0.42s infinite alternate; }
   .walking .who { animation: bob 0.21s ease-in-out infinite alternate; }
-  .fig[data-place='desk'][data-state='working']:not(.walking) .arm.l { animation: type 0.24s ease-in-out infinite alternate; }
-  .fig[data-place='desk'][data-state='working']:not(.walking) .arm.r { animation: type 0.24s ease-in-out -0.12s infinite alternate; }
+  .fig:is([data-act='edit'], [data-act='run'], [data-act='use']):not(.walking) .arm { animation: type 0.9s ease-in-out infinite alternate; }
+  .fig[data-act='edit']:not(.walking) .arm { animation-duration: 0.2s; }
+  .fig:is([data-act='edit'], [data-act='run'], [data-act='use']):not(.walking) .arm.r { animation-delay: -0.12s; }
+  .lid { transition: transform 0.3s ease-out; }
+  .desk[data-act='run'] .roll { animation: roll 2.8s steps(4) infinite; }
+  .desk[data-act='edit'] .roll { animation: roll 6.4s steps(4) infinite; }
+  .desk[data-act='edit'] .growing { stroke-dasharray: 1; animation: grow 1.6s steps(15) infinite; }
+  .desk[data-act='run'] .caret { animation: blink 0.5s steps(2) infinite alternate; }
+  .book, .lens, .muse { animation: lift 0.3s ease-out; }
+  .leaf { transform-box: view-box; transform-origin: 24px 25px; animation: leaf 4.5s ease-in-out infinite; }
+  .fig[data-act='find']:not(.walking) .lens { animation: lift 0.3s ease-out, seek 2.6s ease-in-out 0.3s infinite alternate; }
+  .pool, .glow, .beam { transition: opacity 0.6s; }
   .stream { stroke-dasharray: 3 1.2; animation: pour 0.25s linear infinite; }
   .upper { animation: sip-upper 8s ease-in-out var(--late, 0s) infinite; }
   .fore { animation: sip-fore 8s ease-in-out var(--late, 0s) infinite; }
   .cup { animation: sip-cup 8s ease-in-out var(--late, 0s) infinite; }
   [data-state='waiting']:not(.walking) .arm.r { animation: wave 0.5s ease-in-out infinite alternate; }
   [data-lit='on'] .lit { animation: glow 1.6s ease-in-out infinite; }
-  .desk.on .lamp { animation: blink 1.6s ease-in-out infinite alternate; }
   .steam { animation: steam 2.4s ease-in-out infinite, sip-steam 8s ease-in-out var(--late, 0s) infinite; }
   .walking :is(.upper, .fore, .cup, .steam) { animation: none; }
   .cloud .dot { animation: think 1.2s infinite; }
@@ -229,7 +268,12 @@
 @keyframes sip-steam { 0%, 58%, 96%, 100% { stroke-opacity: 0.55; } 63%, 90% { stroke-opacity: 0; } }
 @keyframes wave { from { transform: rotate(-178deg); } to { transform: rotate(-148deg); } }
 @keyframes glow { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--work) 60%, transparent); } 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--work) 0%, transparent); } }
-@keyframes blink { from { opacity: 0.55; } to { opacity: 1; } }
+@keyframes blink { from { opacity: 0; } to { opacity: 1; } }
+@keyframes roll { to { transform: translateY(-10.4px); } }
+@keyframes grow { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes lift { from { transform: translateY(7px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes leaf { 0%, 72% { transform: none; opacity: 0; } 76% { opacity: 1; } 96% { transform: scaleX(-1); opacity: 1; } 100% { transform: scaleX(-1); opacity: 0; } }
+@keyframes seek { from { transform: translate(-0.9px, 0.5px); } to { transform: translate(1.2px, -0.4px); } }
 @keyframes pour { to { stroke-dashoffset: -4.2; } }
 @keyframes steam { 0%, 100% { opacity: 0.25; transform: translateY(1px); } 50% { opacity: 1; transform: translateY(-1px); } }
 @keyframes think { 0%, 60%, 100% { opacity: 0.3; } 30% { opacity: 1; } }

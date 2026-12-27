@@ -117,6 +117,13 @@
     return dx < 0 ? 'left' : 'right'
   }
 
+  /** On which leg of the way someone is who has walked so far, given how far each corner is from the start. At a corner: already the next leg. */
+  function legAt(far, walked) {
+    let i = 1
+    while (i < far.length - 1 && far[i] <= walked) i++
+    return i
+  }
+
   /** The way from one spot to another: round the table, out of the door, along the corridor, down the aisle beside the desk. */
   function route(plan, a, b) {
     const below = s => s.place === 'desk'
@@ -185,17 +192,41 @@
     return redrawn ? 'put' : 'stay'
   }
 
-  const DOING = {
-    Bash: 'Running a command', PowerShell: 'Running a command', Monitor: 'Watching a command', BashOutput: 'Watching a command',
-    Read: 'Reading a file', Edit: 'Editing a file', Write: 'Writing a file', NotebookEdit: 'Editing a file',
-    Grep: 'Searching the code', Glob: 'Searching the code', LS: 'Searching the code', ToolSearch: 'Looking for a tool',
-    WebFetch: 'Reading the web', WebSearch: 'Searching the web', Agent: 'Handing out work', Task: 'Handing out work',
-    SendMessage: 'Sending a message', Skill: 'Reading a skill', TodoWrite: 'Updating its list', SubagentHandback: 'Handing back its report',
-  }
+  // A tool in words, and what is seen of it at the desk: one table, so that the picture and the list below it agree.
+  const DOING = new Map(Object.entries({
+    Bash: ['Running a command', 'run'], PowerShell: ['Running a command', 'run'], Monitor: ['Watching a command', 'run'], BashOutput: ['Watching a command', 'run'],
+    Read: ['Reading a file', 'read'], Edit: ['Editing a file', 'edit'], Write: ['Writing a file', 'edit'], NotebookEdit: ['Editing a file', 'edit'],
+    Grep: ['Searching the code', 'find'], Glob: ['Searching the code', 'find'], LS: ['Searching the code', 'find'], ToolSearch: ['Looking for a tool', 'find'],
+    WebFetch: ['Reading the web', 'read'], WebSearch: ['Searching the web', 'find'], Agent: ['Handing out work'], Task: ['Handing out work'],
+    SendMessage: ['Sending a message'], Skill: ['Reading a skill', 'read'], TodoWrite: ['Updating its list'],
+  }))
   function doing({ tool, reporting }) {
-    if (reporting) return DOING.SubagentHandback
+    if (reporting || tool === 'SubagentHandback') return 'Handing back its report'
     if (!tool) return 'Thinking'
-    return DOING[tool] ?? `Using ${/^mcp__(.+?)__/.exec(tool)?.[1] ?? tool}`
+    return DOING.get(tool)?.[0] ?? `Using ${/^mcp__(.+?)__/.exec(tool)?.[1] ?? tool}`
+  }
+  /** What someone is seen doing at their desk: run, edit, read, find, think, or use for any other tool. Nothing for whoever is not at work there. */
+  function act({ place, state, tool, reporting }) {
+    if (place !== 'desk' || state !== 'working' || reporting) return undefined
+    return tool ? (DOING.get(tool)?.[1] ?? 'use') : 'think'
+  }
+  /** By night, who sits in the dark: only the idle, and nobody in the cafeteria or the meeting room, which are lit as soon as one is in them. Whoever waits for you stands in the light. */
+  function inTheDark({ place, state }) {
+    return state === 'idle' && place !== 'cafe' && place !== 'meeting'
+  }
+
+  // The hour, how dark it is, and the sky at the top and at the bottom of a window. The same all year and everywhere: the page knows the
+  // computer's clock, not where the computer stands.
+  const SKY = [
+    [0, 1, [9, 15, 40], [27, 38, 82]], [5.25, 1, [9, 15, 40], [27, 38, 82]], [6.5, 0.5, [84, 104, 168], [246, 170, 120]], [8, 0, [118, 182, 232], [217, 240, 255]],
+    [16.75, 0, [118, 182, 232], [217, 240, 255]], [18.25, 0.5, [92, 80, 146], [244, 146, 84]], [19.5, 1, [9, 15, 40], [27, 38, 82]], [24, 1, [9, 15, 40], [27, 38, 82]],
+  ]
+  function daylight(hour) {
+    const i = Math.max(1, SKY.findIndex(s => s[0] > hour))
+    const [[from, d1, h1, l1], [to, d2, h2, l2]] = [SKY[i - 1], SKY[i]]
+    const mix = (a, b) => a + ((b - a) * (hour - from)) / (to - from)
+    const colour = (a, b) => `rgb(${a.map((v, k) => Math.round(mix(v, b[k]))).join(', ')})`
+    return { dark: mix(d1, d2), high: colour(h1, h2), low: colour(l1, l2) }
   }
 
   function span(ms) {
@@ -230,7 +261,7 @@
     }
   }
 
-  if (typeof module !== 'undefined') module.exports = { asked, doing, facing, factWords, floorKey, inLine, layout, line, move, route, saying, span, spotOf, wire }
+  if (typeof module !== 'undefined') module.exports = { act, asked, daylight, doing, facing, factWords, floorKey, inLine, inTheDark, layout, legAt, line, move, route, saying, span, spotOf, wire }
   if (typeof document === 'undefined') return
 
   // ---- drawing -----------------------------------------------------------
@@ -271,7 +302,11 @@
       svg('linearGradient', { id: 'o-front', x1: 0, y1: 0, x2: 0, y2: 1 }, stop(0, K, 0.12), stop(1, K, 0.42)),
       svg('linearGradient', { id: 'o-wall', x1: 0, y1: 0, x2: 0, y2: 1 }, stop(0, W, 0.2), stop(0.5, W, 0), stop(1, K, 0.24)),
       svg('linearGradient', { id: 'o-side', x1: 0, y1: 0, x2: 1, y2: 0 }, stop(0, W, 0.24), stop(1, K, 0.28)),
-      svg('linearGradient', { id: 'o-metal', x1: 0, y1: 0, x2: 1, y2: 1 }, stop(0, W, 0.75), stop(0.38, W, 0.12), stop(0.55, W, 0.3), stop(1, K, 0.2)),
+      svg('linearGradient', { id: 'o-metal', x1: 0, y1: 0, x2: 1, y2: 1 }, stop(0, W, 0.9), stop(0.5, W, 0.25), stop(1, K, 0.09)),
+      svg('linearGradient', { id: 'o-sky', x1: 0, y1: 0, x2: 0, y2: 1 }, svg('stop', { offset: 0, class: 'high' }), svg('stop', { offset: 1, class: 'low' })),
+      svg('radialGradient', { id: 'o-pool' }, stop(0, '#ffdf9e', 0.62), stop(0.55, '#ffcf80', 0.3), stop(1, '#ffc56b', 0)),
+      svg('radialGradient', { id: 'o-glow' }, stop(0, '#e8f3ff', 0.34), stop(0.6, '#cfe4ff', 0.14), stop(1, '#cfe4ff', 0)),
+      svg('linearGradient', { id: 'o-beam', x1: 0, y1: 0, x2: 0, y2: 1 }, stop(0, '#ffe7a8', 0.85), stop(1, '#ffdf9e', 0.1)),
       svg('linearGradient', { id: 'o-cast', x1: 0, y1: 0, x2: 0, y2: 1 }, stop(0, K, 0.3), stop(1, K, 0)),
       svg('linearGradient', { id: 'o-light', x1: 0, y1: 0, x2: 0.6, y2: 1 }, stop(0, W, 0.1), stop(0.5, W, 0), stop(1, K, 0.1)),
       svg('linearGradient', { id: 'o-glass', x1: 0, y1: 0, x2: 1, y2: 1 }, stop(0, '#d9f0ff', 0.95), stop(0.5, '#9ccbee', 0.9), stop(1, '#6f9fcb', 0.95)),
@@ -308,6 +343,25 @@
     svg('svg', { class: 'payday', viewBox: '0 0 80 64', width: 80, height: 64, 'aria-hidden': 'true' },
       ...[0, 1, 2, 3, 4, 5].map(i => coin(`coin k${i}`, 40, 44, 4)),
       svg('g', { class: 'bill' }, svg('g', { transform: 'translate(8 5) scale(1.6)' }, ...note(12, 4))))
+
+  const COVERS = ['#2f5f8f', '#6b4a8a', '#7a4a35', '#2f6f73']
+  /** Seen over the screen while someone works at their desk: a book, a magnifying glass before the eye, or a hand at the chin. */
+  function held(h, shirt, skin) {
+    const fore = d => svg('path', { d, fill: 'none', stroke: shirt.fill, 'stroke-width': 5.6, 'stroke-linecap': 'round' })
+    const cover = { fill: COVERS[(h >>> 7) % COVERS.length] }
+    return [
+      svg('g', { class: 'book' }, fore('M9 39L12 34'), fore('M39 39L36 34'),
+        svg('path', { class: 'leaf', d: 'M24 24.6Q29 20.6 34.4 21.4V23L24 26z', fill: '#fff', stroke: '#0003', 'stroke-width': 0.4 }),
+        svg('path', { d: 'M12.6 22.6Q19 21.8 24 24.4Q29 21.8 35.4 22.6V26H12.6z', fill: '#f7f4ec' }),
+        ...lit('o-side', 'path', { d: 'M24 25.2Q19 22.8 11.8 23.8V35Q19 34.2 24 36.6z' }, cover), ...lit('o-body', 'path', { d: 'M24 25.2Q29 22.8 36.2 23.8V35Q29 34.2 24 36.6z' }, cover),
+        svg('path', { d: 'M24 25.2v11.4', stroke: K, 'stroke-opacity': 0.35, 'stroke-width': 1.2 }), svg('path', { d: 'M27.6 27.8q3-.8 5.6-.6M27.6 30.2q2-.5 3.6-.5', fill: 'none', stroke: '#f7f4ec', 'stroke-opacity': 0.75, 'stroke-width': 0.9 }),
+        ...[12.4, 35.6].flatMap(cx => lit('o-ball', 'circle', { cx, cy: 32.4, r: 2.5 }, skin))),
+      svg('g', { class: 'lens' }, fore('M8.5 39L11.5 29.5'), svg('path', { d: 'M12.6 26.5L16 19.8', stroke: '#6b4630', 'stroke-width': 2.2, 'stroke-linecap': 'round' }), ...lit('o-ball', 'circle', { cx: 12.3, cy: 26.6, r: 2.8 }, skin),
+        svg('circle', { cx: 19.8, cy: 15, r: 5.6, fill: '#e6f4ff', 'fill-opacity': 0.72 }), svg('ellipse', { cx: 20.2, cy: 15.3, rx: 2.3, ry: 2.9, class: 'eye' }), svg('circle', { cx: 21.2, cy: 14.1, r: 0.9, fill: W }),
+        svg('circle', { cx: 19.8, cy: 15, r: 5.6, fill: 'none', stroke: '#48505c', 'stroke-width': 1.5 }), svg('path', { d: 'M16.2 13.2q.8-2 2.8-2.4', fill: 'none', stroke: W, 'stroke-width': 1, 'stroke-linecap': 'round' })),
+      svg('g', { class: 'muse' }, fore('M8.5 39L16 28.5'), ...lit('o-ball', 'circle', { cx: 18.4, cy: 25, r: 2.9 }, skin)),
+    ]
+  }
 
   function person(f) {
     const h = hash(f.name)
@@ -350,6 +404,7 @@
         svg('path', { d: 'M17.8 15.6q2.3-3.4 4.6 0M25.6 15.6q2.3-3.4 4.6 0', fill: 'none', stroke: '#1c1c1c', 'stroke-width': 1.4, 'stroke-linecap': 'round' }),
         svg('path', { d: 'M20 18h8q-.6 4.8-4 4.8t-4-4.8z', fill: '#7a2430' }), svg('path', { d: 'M20.8 18h6.4l-.4 1.4h-5.6z', fill: W })),
       f.kind === 'hr' ? svg('path', { d: 'M16.8 15.2a3.3 3.3 0 1 0 6.6 0a3.3 3.3 0 1 0-6.6 0M24.6 15.2a3.3 3.3 0 1 0 6.6 0a3.3 3.3 0 1 0-6.6 0M23.4 15h1.2', fill: 'none', stroke: '#2f3640', 'stroke-width': 1 }) : undefined,
+      ...held(h, shirt, skin),
       // In the cafeteria this arm takes the place of the left one: shoulder, elbow and hand, each turning in the one before.
       svg('g', { class: 'drink' }, svg('g', { class: 'upper' },
         svg('g', { class: 'fore' },
@@ -382,12 +437,15 @@
     ]
   }
 
+  let pools = new Map() // where light can be on in the evening: a chair or a room -> its pool on the floor
+
   function furniture(plan, model) {
     const { ceo, cafe, meeting, work } = plan.rooms
     const { gate, height, width } = plan
     const parts = []
+    const signs = [] // over the dark of the evening, or nobody could read them
     const put = (...nodes) => parts.push(...nodes.flat())
-    const text = (cls, x, y, words, anchor) => put(svg('text', { class: cls, x, y, 'text-anchor': anchor }, words))
+    const text = (cls, x, y, words, anchor) => signs.push(svg('text', { class: cls, x, y, 'text-anchor': anchor }, words))
     const TALL = 32 // the back wall
     const LOW = 20 // the front of the wall between the rooms and the desks
 
@@ -411,9 +469,13 @@
     }
     const windows = [...Array(clamp(Math.floor((cafe.w - 250) / 74), 0, 3)).keys()].map(i => cafe.x + 112 + i * 74)
     windows.push(...[...Array(clamp(Math.floor((meeting.w - 250) / 74), 0, 5)).keys()].map(i => meeting.x + 122 + i * 74))
-    for (const x of windows) {
-      put(svg('rect', { class: 'frame', x: x - 2, y: 3, width: 60, height: 24, rx: 1.5 }), svg('rect', { x, y: 5, width: 56, height: 20, fill: 'url(#o-glass)' }), svg('path', { class: 'bar', d: `M${x + 28} 5v20` }), svg('path', { d: `M${x + 6} 25l12-20h6l-12 20zM${x + 36} 25l12-20h3l-12 20z`, fill: W, 'fill-opacity': 0.35 }))
-    }
+    windows.forEach((x, i) => {
+      // The sky of this hour; the moon stands in one window only. By day its light falls on the floor.
+      const stars = [[7, 5], [15, 13], [22, 4], [34, 9], [41, 15], [50, 6]].map(([dx, dy]) => svg('circle', { cx: x + ((dx + i * 17) % 54) + 1, cy: 5 + ((dy + i * 7) % 17) + 1.5, r: (dx + i) % 3 ? 0.6 : 0.95 }))
+      const moon = i === windows.length - 2 || windows.length === 1 ? [svg('path', { d: `M${x + 45} 8.5a5.4 5.4 0 1 0 4.6 8.2a4.4 4.4 0 0 1-4.6-8.2z`, fill: '#fdf3cf' })] : []
+      put(svg('rect', { class: 'frame', x: x - 2, y: 3, width: 60, height: 24, rx: 1.5 }), svg('rect', { x, y: 5, width: 56, height: 20, fill: 'url(#o-sky)' }), svg('g', { class: 'stars' }, ...stars, ...moon), svg('path', { class: 'bar', d: `M${x + 28} 5v20` }), svg('path', { class: 'shine', d: `M${x + 6} 25l12-20h6l-12 20zM${x + 36} 25l12-20h3l-12 20z` }),
+        svg('path', { class: 'sun', d: `M${x + 4} 44h23l24 78h-23zM${x + 31} 44h23l24 78h-23z` }))
+    })
     if (meeting.w >= 230) {
       const x = meeting.x + meeting.w - 98
       put(svg('rect', { class: 'frame', x: x - 2, y: 3, width: 86, height: 25, rx: 2 }), lit('o-top', 'rect', { x, y: 5, width: 82, height: 21, rx: 1 }, { fill: '#f3f5f8' }),
@@ -503,15 +565,48 @@
       put(svg('ellipse', { cx: x, cy: y - 1, rx: 27, ry: 7, class: 'rug' }), svg('ellipse', { cx: x, cy: y - 1, rx: 23, ry: 5.5, class: 'rug line' }))
     } else put(plant(width - 26, plan.corridor + 4))
     if (model.hidden > 0) text('more', cafe.x + cafe.w - 46, cafe.h - 10, `and ${model.hidden} more, idle`, 'end')
+
+    // Evening: the office lies in the dark, but for a light over everyone at work and in each room that is in use.
+    put(svg('rect', { class: 'dark', width, height }))
+    const pool = (key, cx, cy, rx, ry) => svg('ellipse', { class: key.includes(':') ? 'pool' : 'pool wide', 'data-for': key, cx, cy, rx, ry })
+    const { table: t } = plan
+    pools = new Map([
+      ...plan.desks.map((s, i) => [`desk:${i}`, s.x, s.y + 4, Math.min(84, s.room * 0.62), 62]),
+      ['ceo:0', plan.spots.ceo[0].x, plan.spots.ceo[0].y + 4, ceo.w * 0.5, 70],
+      ['payroll:0', plan.spots.payroll[0].x, plan.spots.payroll[0].y, hr.w * 0.5, 58],
+      ['cafe', cafe.x + cafe.w / 2, cafe.h * 0.52, cafe.w * 0.5, cafe.h * 0.44],
+      ['meeting', t.x + t.w / 2, t.y + t.h / 2, t.w * 0.56, t.h * 1.15],
+    ].map(([key, ...at]) => [key, pool(key, ...at)]))
+    put([...pools.values()], signs)
     return svg('svg', { class: 'floor', width, height, 'aria-hidden': 'true' }, ...parts)
   }
 
+  // On the right half of a desk; the left one belongs to the second screen.
   const THINGS = [
-    () => [svg('path', { d: 'M75 18h7v5a2 2 0 0 1-2 2h-3a2 2 0 0 1-2-2z', fill: '#f4f6f9', stroke: '#0003', 'stroke-width': 0.6 })],
-    () => [svg('path', { d: 'M12 25l14-1 3 4-16 1z', fill: '#f3f5f8', stroke: '#0003', 'stroke-width': 0.6 }), svg('path', { d: 'M15 26l9-.6', stroke: '#8b97a8', 'stroke-width': 0.8 })],
+    () => [svg('path', { d: 'M77 18h7v5a2 2 0 0 1-2 2h-3a2 2 0 0 1-2-2z', fill: '#f4f6f9', stroke: '#0003', 'stroke-width': 0.6 })],
+    () => [svg('path', { d: 'M74 25l14-1 3 4-16 1z', fill: '#f3f5f8', stroke: '#0003', 'stroke-width': 0.6 }), svg('path', { d: 'M77 26l9-.6', stroke: '#8b97a8', 'stroke-width': 0.8 })],
     () => [...lit('o-body', 'path', { d: 'M80 19q-7-3-7-10 6 2 7 10 1-9 7-11 1 8-7 11z' }, { class: 'leafy' }), ...lit('o-side', 'path', { d: 'M76 18h8l-1 7h-6z' }, { class: 'pot' })],
-    () => [svg('path', { d: 'M17 26V13l7-5', fill: 'none', class: 'pole' }), ...lit('o-body', 'path', { d: 'M22 5l8 3-3 5-8-4z' }, { fill: '#d8a743' }), svg('ellipse', { cx: 17, cy: 26, rx: 5, ry: 1.5, class: 'pole-fill' })],
+    () => [svg('path', { d: 'M83 26V11l-6-5', fill: 'none', class: 'pole' }), svg('path', { class: 'beam', d: 'M69.5 9.5l-5 18h20l-7-14.5z', fill: 'url(#o-beam)' }), ...lit('o-body', 'path', { d: 'M78 3l-8 3 3 5 8-4z' }, { fill: '#d8a743' }), svg('ellipse', { cx: 83, cy: 26, rx: 5, ry: 1.5, class: 'pole-fill' })],
   ]
+
+  /**
+   * A small second screen, turned to us because the big one shows us its back. It lies closed until there is something to
+   * see: green lines on black for a command, a page that fills up for an edit.
+   */
+  function laptop() {
+    const lines = (cls, stroke) => {
+      const row = (i, w) => `M1.4 ${1.7 + i * 2.6}h${w}`
+      return svg('path', { class: cls, d: [13, 8, 15.5, 10, 13, 8, 15.5, 10, 13].map((w, i) => row(i, w)).join(''), stroke, 'stroke-width': 1.25 })
+    }
+    const glass = (cls, fill, ...what) => svg('svg', { class: `glass ${cls}`, x: 5.6, y: 9.6, width: 20.8, height: 13.6 }, svg('rect', { width: 20.8, height: 13.6, fill }), ...what)
+    return svg('g', { class: 'laptop' },
+      svg('ellipse', { cx: 16, cy: 28.6, rx: 15, ry: 1.8, fill: K, 'fill-opacity': 0.2 }),
+      svg('g', { class: 'lid' },
+        ...lit('o-metal', 'rect', { x: 4.2, y: 8.2, width: 23.6, height: 17.4, rx: 1.4 }, { class: 'silver' }), svg('rect', { x: 5, y: 9, width: 22, height: 14.8, rx: 0.8, fill: '#14181d' }),
+        glass('term', '#07140c', lines('roll', '#4fe07c'), svg('rect', { y: 11.2, width: 20.8, height: 2.4, fill: '#07140c' }), svg('path', { class: 'caret', d: 'M1.4 12.3h3', stroke: '#a8ffc2', 'stroke-width': 1.4 })),
+        glass('page', '#fdfdfb', lines('roll', '#8a98ad'), svg('rect', { y: 9, width: 20.8, height: 4.6, fill: '#fdfdfb' }), svg('path', { class: 'growing', d: 'M1.4 11h15', pathLength: 1, stroke: '#2f6fd0', 'stroke-width': 1.4 }))),
+      ...lit('o-top', 'path', { d: 'M4.4 25.4h23.2l2.4 2.6H2z' }, { class: 'silver' }), svg('path', { class: 'silver low', d: 'M2 28h28v.9H2z' }))
+  }
 
   const handset = () => svg('g', { class: 'handset' }, svg('path', { d: 'M67.5 29.6l1.4-6.2h5l.6 6.2z', fill: '#12161d' }), svg('path', { d: 'M68.7 28.6l1-4.3h3.4l.4 4.3z', fill: '#7fb4e6' }))
   const cashbox = () => [...note(9, 21), ...note(11, 18), coin('', 30, 26, 2.6), coin('', 34, 27, 2.6)]
@@ -523,14 +618,14 @@
         ...lit('o-front', 'rect', { x: 5, y: 34, width: 86, height: 15, rx: 1 }, { class: 'wood' }),
         ...lit('o-top', 'path', { d: 'M9 22h78l7 9H2z' }, { class: 'wood' }),
         svg('path', { class: 'edge', d: 'M2 31h92v3.5H2z' }),
-        // The back of the screen: one piece of silver metal on a foot of the same, the light where a maker's mark would be.
+        svg('ellipse', { class: 'glow', cx: 48, cy: 1, rx: 34, ry: 24, fill: 'url(#o-glow)' }),
+        // The back of the screen: one matte piece of silver, nearly white, on a foot of the same.
         svg('ellipse', { cx: 48, cy: 27.6, rx: 11, ry: 2.2, fill: K, 'fill-opacity': 0.25 }),
         ...lit('o-top', 'path', { d: 'M39.5 26.2q0-1.2 1.4-1.2h14.2q1.4 0 1.4 1.2v.9h-17z' }, { class: 'silver low' }),
-        ...lit('o-front', 'path', { d: 'M43.6 17h8.8l.8 8.6h-10.4z' }, { class: 'silver low' }),
+        ...lit('o-metal', 'path', { d: 'M43.6 17h8.8l.8 8.6h-10.4z' }, { class: 'silver foot' }),
         ...lit('o-metal', 'rect', { x: 29.5, y: 0, width: 37, height: 22, rx: 2.4 }, { class: 'silver' }),
         svg('rect', { class: 'rim', x: 29.8, y: 0.3, width: 36.4, height: 21.4, rx: 2.2 }),
-        svg('path', { d: 'M32 1.1h32', stroke: W, 'stroke-opacity': 0.75, 'stroke-width': 0.8, 'stroke-linecap': 'round' }),
-        svg('circle', { class: 'lamp', cx: 48, cy: 11, r: 2.8 }),
+        ...(things === cashbox ? [] : [laptop()]), // HR's money lies there
         ...things(),
         handset()),
       el('span', { class: 'label' }))
@@ -607,14 +702,19 @@
     if (!all) return done?.()
     p.node.classList.add('walking')
     p.node.style.zIndex = 4000
-    const run = p.node.animate(points.map((q, i) => ({ transform: `translate(${q.x}px, ${q.y}px)`, offset: far[i] / all })), { duration: clamp((all / SPEED) * 1000, 400, 4500) })
+    const duration = clamp((all / SPEED) * 1000, 400, 4500)
+    const run = p.node.animate(points.map((q, i) => ({ transform: `translate(${q.x}px, ${q.y}px)`, offset: far[i] / all })), { duration })
     p.walk = run
-    const corner = i => {
+    // Which way they look is asked of the walk itself, for every picture drawn. A timer for each corner came late whenever the computer was
+    // busy, and then someone walked up with the face to us.
+    const look = () => {
       if (p.walk !== run) return
-      turn(p, facing(points[i - 1], points[i]))
-      if (i + 1 < points.length) setTimeout(corner, (far[i] / all) * run.effect.getTiming().duration - (run.currentTime ?? 0), i + 1)
+      const i = legAt(far, ((run.currentTime ?? 0) / duration) * all)
+      const way = facing(points[i - 1], points[i])
+      if (p.node.dataset.way !== way) turn(p, way)
+      requestAnimationFrame(look)
     }
-    corner(1)
+    look()
     run.onfinish = () => {
       if (p.walk !== run) return
       p.walk = undefined
@@ -623,6 +723,7 @@
       p.node.style.zIndex = Math.round(end.y)
       if (done) return done()
       talks()
+      stations()
       paid(p)
     }
   }
@@ -663,6 +764,28 @@
     if (f.kind === 'tab') return [`${f.name}: ${f.tabs.length === 1 ? 'the Claude Code tab' : `all ${f.tabs.length} Claude Code tabs`} of this repository`, ...f.tabs.map(t => `${t.task || 'a tab'}: ${t.waits && t.waits !== 'you' ? `waiting for ${t.waits} from you` : STATES[t.state]}`)].join('\n')
     if (f.state === 'working') return `${f.name}, at work for ${span(now - f.startedAt)}\n${f.task}\n${doing(f)}`
     return [`${f.name}, idle`, f.last && `Last job: ${f.last.label || 'unnamed'}, ${span(now - f.last.at)} ago`, f.about].filter(Boolean).join('\n')
+  }
+
+  /** What is seen at each desk and which lights are on. Nothing starts before its owner has sat down. */
+  function stations() {
+    const there = new Map(model.figures.filter(f => !people.get(f.key)?.walk).map(f => [f.place === 'desk' ? `desk:${f.desk}` : `${f.place}:${f.seat}`, f]))
+    const set = (key, node) => {
+      const f = there.get(key)
+      node.classList.toggle('on', f?.state === 'working')
+      pools.get(key).classList.toggle('on', !!f && !inTheDark(f))
+      node.dataset.act = (f && act(f)) ?? ''
+    }
+    deskNodes.forEach((node, i) => set(`desk:${i}`, node))
+    for (const [key, node] of seats) if (pools.has(key)) set(key, node)
+    for (const room of ['cafe', 'meeting']) pools.get(room).classList.toggle('on', [...there.values()].some(f => f.place === room))
+  }
+
+  /** The light of this hour, by the computer's clock. */
+  function light() {
+    const now = new Date()
+    const { dark, high, low } = daylight(now.getHours() + now.getMinutes() / 60)
+    for (const [k, v] of Object.entries({ dark: dark.toFixed(3), high, low })) document.body.style.setProperty(`--${k}`, v)
+    document.body.classList.toggle('evening', dark > 0)
   }
 
   /** Who talks to whom: clouds over both; a phone each when they are not in one room; for a numbered call, its line. */
@@ -709,6 +832,7 @@
     if (redrawn) {
       shape = now
       if (!document.querySelector('.shades')) document.body.prepend(shades())
+      light()
       stage.style.width = `${plan.width}px`
       stage.style.height = `${plan.height}px`
       add($('links'), { width: plan.width, height: plan.height }, [])
@@ -756,7 +880,7 @@
       p.f = f
       // The CEO stands for all tabs: one can wait while another works, and then the dot is green beside the sign.
       const lit = f.state === 'working' || f.tabs?.some(t => t.state === 'working')
-      Object.assign(p.node.dataset, { state: f.state, lit: lit ? 'on' : 'off', place: f.place, kind: f.kind, side: spot.side ?? '' })
+      Object.assign(p.node.dataset, { state: f.state, lit: lit ? 'on' : 'off', shade: inTheDark(f) ? 'dark' : '', place: f.place, kind: f.kind, side: spot.side ?? '', act: act(f) ?? '' })
       const name = p.node.querySelector('.name')
       name.textContent = f.name
       name.style.maxWidth = `${nameWidth(spot)}px`
@@ -769,10 +893,10 @@
     deskNodes.forEach((node, i) => {
       const label = node.querySelector('.label')
       label.textContent = at.get(i)?.name ?? model.plates[i]
-      node.classList.toggle('on', at.get(i)?.state === 'working')
       node.title = at.has(i) ? tip(at.get(i), Date.now()) : model.plates[i] ? `${model.plates[i]}'s desk` : 'A free desk'
     })
     talks()
+    stations()
     words()
   }
 
@@ -862,6 +986,9 @@
   })
   $('repo').addEventListener('change', e => vscode.postMessage({ type: 'repo', key: e.target.value }))
   new ResizeObserver(() => model && layout(model, $('stage').parentElement.clientWidth).width !== plan.width && draw()).observe($('stage').parentElement)
-  setInterval(() => model && words(), 20_000)
+  setInterval(() => {
+    light()
+    if (model) words()
+  }, 20_000)
   vscode.postMessage({ type: 'ready' })
 })()
