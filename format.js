@@ -88,6 +88,20 @@ function pickWindows(file, plan) {
   return [...own, ...kept]
 }
 
+/**
+ * What the Office tab's wall board shows of a reading: the 5-hour and the weekly limit and when they were read. A model's own
+ * week (Fable) is not on it. Nothing when neither of the two was read.
+ */
+function wallBoard(reading) {
+  const pick = kinds => {
+    const w = reading?.windows.find(x => kinds.includes(x.kind))
+    return w && { percent: w.percentUsed, resetsAt: w.resetsAt }
+  }
+  const [five, week] = [pick(['five_hour', 'session']), pick(['seven_day', 'weekly_all'])]
+  if (!five && !week) return undefined
+  return { five, week, at: Math.max(reading.planAt ?? 0, reading.fileAt ?? 0) || undefined }
+}
+
 const worstPercent = (windows, now) => Math.max(0, ...windows.filter(w => !isReset(w, now)).map(w => w.percentUsed))
 
 /** 'ok' | 'warn' | 'bad', for colour. */
@@ -160,4 +174,4 @@ function tooltipLines(windows, file, plan, now, opts) {
   return lines
 }
 
-module.exports = { until, resetClock, planWindows, fileWindows, pickWindows, glanceWindows, statusText, tooltipLines, worstPercent, level, bar, MINUTE, NEAR, WARN, BAD }
+module.exports = { until, resetClock, planWindows, fileWindows, pickWindows, glanceWindows, statusText, tooltipLines, wallBoard, worstPercent, level, bar, MINUTE, NEAR, WARN, BAD }

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.12.0
+
+- **Office tab: your limits on the wall.** The board in the meeting room shows your 5-hour and your weekly limit as two bars with their numbers, as the status bar
+  reads them: nothing new is read for it. The same stands in words below the picture, with when it was read and when each limit resets. The bars are blue at any
+  level; how full a limit is, the number tells.
+- **Office tab: a folder for each finished job.** A job an agent finished today lies as a folder on its desk: five at most, from the sixth on a number. Counted
+  since this computer's midnight, in the tabs that are still open. Below the picture stands the sum, with the jobs of agents that have no desk of their own.
+- **Office tab: glass walls.** The CEO's room, the cafeteria and the meeting room have glass towards the corridor, as HR's room has.
+- **Office tab: softer shadows** under desks, chairs, tables and people, and below the walls.
+
 ## 0.11.0
 
 - **Office tab: work you can see.** Each desk shows what its agent is doing: green text on a small second screen for a command, a page that fills up for

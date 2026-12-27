@@ -4,7 +4,7 @@
 //   ~/.claude/projects/<slug>/<session>/subagents/**    each agent's record: its small .meta.json, and the
 //                                                       last 128 KB of its transcript while it is unfinished
 // No prompt, command, file name or message text is in a snapshot, and so none on the page (story() is for huddle.js): only names, the short job labels Claude
-// Code keeps for its agents, tool names and times. The parent transcripts (over 100 MB at times) are never
+// Code keeps for its agents, tool names, times, and how many jobs each kind of agent finished today. The parent transcripts (over 100 MB at times) are never
 // read whole: 256 KB from the end for the title and how agents ended, once 256 KB from the start for the agent a tab runs as.
 'use strict'
 const fs = require('fs')
@@ -310,9 +310,10 @@ class OfficeReader {
     return this.starts.get(file)
   }
 
-  /** The runs of one tab: at work or just ended, and the newest ended job of each kind of agent. */
-  runs(tab, dir, out, old, lastJobs, told, odd) {
+  /** The runs of one tab: at work or just ended, the newest ended job of each kind of agent, and how many each kind finished since midnight. */
+  runs(tab, dir, out, old, lastJobs, told, odd, doneToday = Object.create(null)) {
     const now = this.now()
+    const midnight = new Date(now).setHours(0, 0, 0, 0)
     const files = new Set()
     const scan = folder => {
       for (const f of list(folder)) {
@@ -338,6 +339,7 @@ class OfficeReader {
           const lost = state === 'stopped' && (base.ended ? !base.ended.ok && !base.ended.halted : !info.interrupted && st.mtimeMs >= tab.startedAt) ? { lost: true } : {}
           if (state !== 'working') {
             if (!(lastJobs[meta.type]?.at > st.mtimeMs)) lastJobs[meta.type] = { label: meta.label, at: st.mtimeMs }
+            if (state === 'done' && st.mtimeMs >= midnight) doneToday[meta.type] = (doneToday[meta.type] ?? 0) + 1
             if (now - st.mtimeMs > RECENT) {
               old.push({ file, st, run: { id, type: meta.type, label: meta.label, tab: tab.id, state, ...lost } })
               continue
@@ -440,12 +442,13 @@ class OfficeReader {
     const runs = []
     const old = []
     const lastJobs = Object.create(null)
+    const doneToday = Object.create(null) // kind of agent -> jobs finished since midnight, in the open tabs of this repository
     const odd = new Set()
     for (const { s } of placed.filter(p => p.repo === repo)) {
       const file = this.transcript(s)
       const tab = { id: s.id, title: tabFacts(file).title ?? s.name, role: this.role(file), status: s.status, waitingFor: s.waitingFor, startedAt: s.startedAt }
       tabs.push(tab)
-      this.runs(tab, path.join(file.slice(0, -'.jsonl'.length), 'subagents'), runs, old, lastJobs, this.tells(file), odd)
+      this.runs(tab, path.join(file.slice(0, -'.jsonl'.length), 'subagents'), runs, old, lastJobs, this.tells(file), odd, doneToday)
     }
     for (const k of this.odd.keys()) if (!odd.has(k)) this.odd.delete(k)
     for (const k of odd) if (!this.odd.has(k)) this.odd.set(k, this.now())
@@ -457,6 +460,7 @@ class OfficeReader {
       runs: runs.sort((a, b) => (a.id < b.id ? -1 : 1)),
       past: this.past(old),
       lastJobs,
+      doneToday,
       unreadable: [...this.odd.values()].filter(since => this.now() - since >= ODD).length,
       now: this.now(),
     }

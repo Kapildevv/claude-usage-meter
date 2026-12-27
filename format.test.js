@@ -95,3 +95,21 @@ test('tooltip adds context and cost on one line, and says how fresh it is', () =
   assert.match(text, /\*\*\$0\.71\*\* session/)
   assert.match(text, /Updated limits just now · context 2 min ago/)
 })
+
+test('the Office tab\'s wall board: the 5-hour and the weekly limit as the status bar reads them, never a model\'s own week', () => {
+  const windows = f.planWindows(PLAN)
+  assert.deepEqual(f.wallBoard({ windows, planAt: NOW - 60_000, fileAt: NOW - 5 * 60_000 }), {
+    five: { percent: 9, resetsAt: PLAN.limits[0].resets_at },
+    week: { percent: 36, resetsAt: PLAN.limits[1].resets_at },
+    at: NOW - 60_000,
+  })
+  // The mod's own file names the two otherwise, and knows no model week.
+  const file = { at: NOW, rateLimits: [{ kind: 'seven_day', percentUsed: 38, resetsAt: PLAN.seven_day.resets_at }, { kind: 'five_hour', percentUsed: 20, resetsAt: PLAN.five_hour.resets_at }] }
+  const own = f.wallBoard({ windows: f.pickWindows(file, undefined), fileAt: NOW })
+  assert.deepEqual([own.five.percent, own.week.percent, own.at], [20, 38, NOW])
+  // One of the two is missing: the other is still shown. Only a model's week, or nothing at all: no reading.
+  assert.deepEqual(f.wallBoard({ windows: windows.slice(1), planAt: NOW }), { five: undefined, week: { percent: 36, resetsAt: PLAN.limits[1].resets_at }, at: NOW })
+  assert.equal(f.wallBoard({ windows: windows.slice(2), planAt: NOW }), undefined)
+  assert.equal(f.wallBoard({ windows: [], fileAt: NOW }), undefined)
+  assert.equal(f.wallBoard(undefined), undefined)
+})

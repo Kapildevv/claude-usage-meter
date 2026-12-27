@@ -1,7 +1,8 @@
 # Office tab: notes for the next change
 
 Read first: `docs/office-tab-design.md`, `office/sources.js`, `office/model.js`, `media/office.js`, `media/office.css`.
-0.10.0 is committed and pushed (public: github.com/Kapildevv/claude-usage-meter); later versions need the owner's word again.
+0.10.0 is committed and pushed (public: github.com/Kapildevv/claude-usage-meter). 0.11.0 and 0.12.0 are committed on `main` since 27 Dec 2026, each as its own commit, with the
+owner's word; they are not pushed and not installed. A push needs the owner's word again: the repository is public.
 
 ## Measured on this computer, 26 Dec 2026
 - Commands of agents, all 1,088 records, 40,126 calls: 310 took over 5 min, 77 over 10, 37 over 12, 9 over 20, none over 30
@@ -23,7 +24,7 @@ Read first: `docs/office-tab-design.md`, `office/sources.js`, `office/model.js`,
   use the first time stamp inside.
 - 0.9.1 (26 Dec 2026): one CEO for all open tabs of a repository; the steam fades while someone drinks. Installed in both of the owner's editors.
 - 0.10.0 (26 Dec 2026): the office manager, updates as files change, silver screens, people who turn, the coffee machine. Installed in both of the owner's editors.
-- 0.11.0 (26 Dec 2026, not committed, not installed): work you can see, day and night, nearly white screens. The owner had asked for a silver cover for 0.10.0 and got grey
+- 0.11.0 (26 Dec 2026, committed 27 Dec 2026, not pushed, not installed): work you can see, day and night, nearly white screens. The owner had asked for a silver cover for 0.10.0 and got grey
   screens with a green light: when a wish names a look, show a picture of it before calling it done.
 - 0.11.0 also mends the walk: while the computer was busy, people walked up with the face to us. The owner had asked on 26 Dec 2026 that they show their back.
 - The owner, 26 Dec 2026: no Gemini, Claude Code only, in VS Code and Antigravity IDE. No full 3D: a finer picture.
@@ -71,6 +72,37 @@ Three ways were laid before the owner. A: people and screens twice the size, the
 their desks fill 5% of the picture, the three rooms on top 36%). B: a view from the corner. C: polish. Claude advised A; the owner chose C. A and B are not started without the owner's word.
 
 In this order, each with its test first, and a picture shown to the owner before the next one starts. None of it uses tokens.
+
+**State, 27 Dec 2026 (0.12.0: built on 26 Dec, committed on 27 Dec after 0.11.0, not pushed, not installed):**
+- 1 is built and its picture was shown. 190 tests; the seven scenes pass by day and at HOUR=22, `coffee` with SLOW=6 alone. Not seen in the owner's editors.
+  The board is 132 px wide and lies over the dark of the evening, like the signs. It shows what the status bar drew last (`shown` in `extension.js`): nothing is read for it.
+  Its bars are blue at any level, so it does not warn near a limit: only the number does. Under about 600 px the picture scrolls sideways and the board is the first thing cut; the words below carry the numbers.
+- 2 is built and its picture was shown. 193 tests; the seven scenes by day and at HOUR=22, `coffee` with SLOW=6 alone. Not seen in the owner's editors.
+  Confirmed: `runs()` in `office/sources.js` counts while it walks the records it walked before (`doneToday`, since this computer's midnight, a finished job only); nothing new is opened.
+  The pile lies in the place of the cup, plant or lamp: Claude's call, as written above; the owner has not said. A folder is small (17 by 3 px): one alone is hard to tell from a book. Helpers and
+  agents without a desk of their own are counted in the words below the picture only ("other agents").
+- 3 is built and its picture was shown. 193 tests; the seven scenes by day and at HOUR=22, `coffee` with SLOW=6 alone. Not seen in the owner's editors.
+  The floor of each of the three rooms goes on under its wall (20 px), and the wall is a pane (`.pane`, the glass of HR's room at 0.42, in a light theme 0.52) in a light frame, a post
+  every 62 px or so. The wooden door posts stayed. The scene `work` asks at every pane: is it the room's own floor that lies under it, and no plaster. The names of the rooms stand on
+  the upper wall, which is plaster as before, so their contrast did not change (faintest name 4.9 to 1, as before).
+- 4 is built and its picture was shown. 193 tests; the seven scenes by day and at HOUR=22, `coffee` with SLOW=6 alone. Not seen in the owner's editors.
+  Two shades make every drawn shadow (`o-drop` under things and people, `o-cast` below a wall): each now starts at a third or less and thins out towards its rim, and the ovals are about half
+  as high again. The small CSS shadows of the dot, the "!", the phone, the tag and the bubble are wider and fainter. No blur filter. The change is small to the eye: the dark line under a desk
+  became a wider, fainter pool. Cost (`tools/office-cost.js`, 14 rounds against a copy of `media/` from before the step): at work 2.3 s against 2.2 to 2.3 s (six rounds 2.39 against 2.22, then eight 2.27 against 2.27), walking 1.8 s against 1.8 to 1.9 s of
+  processor time in 4.5 s. The same drawing against a copy of itself is equal on average too, and single rounds differ by about 15%, so a cost under a tenth would not show.
+  0.12.0 as a whole against 0.11.0 (8 rounds by day): at work 2.13 s against 2.06 s, walking 1.65 s against 1.69 s. The other folder needs all of `media/`, as `git worktree add <folder>
+  <commit>` gives it: a first run against a folder that lacked `plan.css` was thrown away. The tool's scenes have no reading and no folders.
+- Seen while looking at the pictures, older than 0.12.0 and not mended: two people who wait in line at the coffee machine stand so close that their names lie over each other.
+- `tools/office-ide.js` reads the board, the panes and the piles too, and its throwaway profile sets both daily numbers of questions to Claude to 0, so a look spends no tokens.
+- 0.12.0 is packed (`claude-usage-meter-0.12.0.vsix`) and was opened with `tools/office-ide.js` in throwaway profiles of VS Code and Antigravity: PASS in both. The board showed the
+  same numbers as the status bar of that window (5h 41%, 7d 2%), six panes, a pile on every desk, and "Claude is not asked". In VS Code the picture was looked at; in Antigravity a
+  welcome sheet covers a new profile's window, so there the page was read and not seen. It is not installed in the owner's editors.
+  With the owner's real office on the page both read "Finished today, in the open tabs: 25 jobs", piles of 2 and 1 on two desks, and no cup, plant or lamp left on a desk with a pile.
+  Only the dark theme at night was opened in a real editor.
+- A limit of the folders, found with the owner's real office: a record counts, not each piece of work on it. An agent that is woken with more work is no folder while it works again and one
+  folder afterwards. To count each piece, the tab's record of every end would have to be kept per agent (`tells()` keeps the last one). Not built; the owner has not been asked.
+- The owner has not yet said anything about the four pictures. Claude's calls that stand until the owner says otherwise: the pile in the place of the cup, blue bars at any level, glass at
+  0.42 (0.52 in a light theme), shadows as soft as they are now.
 1. **The limits on the wall board.** The board in the meeting room (`furniture()` in `media/office.js`; two meaningless lines today) shows the 5-hour and the weekly limit as two bars with their
    numbers, from `~/.claude/usage-meter/latest.json`, which the status bar already reads: reuse that reading, add no second one. The board is 82 by 21 px and the wall 32 px high, so it grows
    sideways. The numbers stand in words below the picture and in the board's tooltip too. No red, green or amber for the bars: those three mean a state here. Without a reading the board says so.

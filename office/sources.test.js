@@ -285,3 +285,30 @@ test('the look at everyone leaves the count of unreadable records alone', () => 
   }
   assert.equal(reader.snapshot({ folders: [root] }).unreadable, 1)
 })
+
+test('jobs finished today are counted for each kind of agent: not yesterday\'s, not a stopped one, not one still at work', () => {
+  const noon = new Date(2026, 11, 26, 12).getTime() // of this computer's own day, wherever the test runs
+  const midnight = noon - 12 * 60 * MIN
+  const done = (id, type, at, over) => ({ id, type, label: `secret ${id}`, finished: true, from: at - 5 * MIN, at, ...over })
+  const { home, root } = computer({
+    runs: [
+      done('d1', 'fixer', noon - 4000), // just now: its report is still on the way
+      done('d2', 'fixer', midnight + 1000), // the first of the day
+      done('d3', 'general-purpose', noon - 90 * MIN),
+      done('d4', 'fixer', midnight - 1000), // yesterday's last
+      done('d5', 'constructor', noon - 60 * MIN), // a name every object already has
+      done('d6', 'workflow-subagent', noon - 40 * MIN, { wf: 'wf_1' }),
+      { id: 'w1', type: 'fixer', label: 'at work', from: noon - 2 * MIN, at: noon - 1000, lines: [says(noon - 1000, use('t', 'Bash'))] },
+      { id: 's1', type: 'qa', label: 'stopped', from: noon - 30 * MIN, at: noon - 20 * MIN },
+    ],
+  })
+  const reader = new OfficeReader({ home, alive: () => true, now: () => noon })
+  const s = reader.snapshot({ folders: [root] })
+  assert.deepEqual({ ...s.doneToday }, { fixer: 2, 'general-purpose': 1, constructor: 1, 'workflow-subagent': 1 })
+  // Counted anew at every look, never added up; and numbers only.
+  assert.deepEqual({ ...reader.snapshot({ folders: [root] }).doneToday }, { ...s.doneToday })
+  assert.doesNotMatch(JSON.stringify(s.doneToday), /secret/)
+  // The next day they are yesterday's.
+  const later = new OfficeReader({ home, alive: () => true, now: () => noon + 24 * 60 * MIN })
+  assert.deepEqual({ ...later.snapshot({ folders: [root] }).doneToday }, {})
+})

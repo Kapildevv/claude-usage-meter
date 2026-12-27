@@ -21,6 +21,7 @@ let reader
 let huddle
 let manager
 let watcher
+let limits // gives what the status bar read of the 5-hour and the weekly limit: nothing is read for the wall board here
 
 const setting = (key, fallback) => vscode.workspace.getConfiguration('claudeUsageMeter').get(key, fallback)
 const perDay = (key, usual, most) => Math.min(most, Math.max(0, Math.floor(Number(setting(key, usual))) || 0))
@@ -95,7 +96,7 @@ class OfficePanel {
   refresh(force) {
     try {
       const folders = (vscode.workspace.workspaceFolders ?? []).map(w => w.uri.fsPath)
-      const model = buildOffice({ ...reader.snapshot({ folders, pick: this.pick }), manager: this.managed() }, this.memory)
+      const model = buildOffice({ ...reader.snapshot({ folders, pick: this.pick }), manager: this.managed(), limits: limits?.() }, this.memory)
       this.repos = new Set(model.repos.map(r => r.key))
       const found = huddle.look(this.memory.review, { limit: perDay('officeHuddlesPerDay', 20, 100), story: id => reader.story(id) })
       if (model.review) model.review.found = found
@@ -145,11 +146,13 @@ function html(webview, extensionUri) {
 <p id="fault" role="alert" hidden></p>
 <p id="note" hidden></p>
 <div class="floorwrap"><div id="stage" role="img" aria-label="Office"><svg id="links" aria-hidden="true"></svg></div></div>
+<p id="limits"></p>
+<p id="done" hidden></p>
 <section id="manager" hidden><h2>Office manager</h2><ul id="facts"></ul><p id="word"></p><p id="cost"></p></section>
 <section id="review" hidden><h2>Last huddle</h2><p id="set"></p><ul id="gaps"></ul><p id="spent"></p></section>
 <section id="jobs" hidden><h2>At work now</h2>
 <table><thead><tr><th>Agent</th><th>Job</th><th>Doing</th><th>For</th></tr></thead><tbody id="rows"></tbody></table></section>
-<p class="foot">Read from the files Claude Code keeps on this computer as soon as they change, and every 2 seconds. The manager watches every repository with an open tab, tells you what needs attention and gives no orders. A green dot means at work, a red one idle. At the desk, green text is a command, a page that fills up an edit, a book reading, a magnifying glass a search. The light goes by this computer's clock. Phones with the same number, joined by a dotted line, are on one call; CEO beside an agent means it is on the phone with the CEO, who stands for every open tab of this repository. When a set of jobs is over the team meets, and Claude is asked once what the gaps are. That and the manager's questions, each within its own daily limit, are all that uses tokens here. Coffee breaks, HR and salaries are only for show.</p>
+<p class="foot">Read from the files Claude Code keeps on this computer as soon as they change, and every 2 seconds. The manager watches every repository with an open tab, tells you what needs attention and gives no orders. A green dot means at work, a red one idle. At the desk, green text is a command, a page that fills up an edit, a book reading, a magnifying glass a search. The light goes by this computer's clock. The board in the meeting room shows your 5-hour and weekly limits as the status bar reads them. A folder on a desk is a job its agent finished today in a tab that is still open; from the sixth on, a number says how many. Phones with the same number, joined by a dotted line, are on one call; CEO beside an agent means it is on the phone with the CEO, who stands for every open tab of this repository. When a set of jobs is over the team meets, and Claude is asked once what the gaps are. That and the manager's questions, each within its own daily limit, are all that uses tokens here. Coffee breaks, HR and salaries are only for show.</p>
 </main>
 <script nonce="${nonce}" src="${media('office.js')}"></script>
 </body>
@@ -159,6 +162,7 @@ function html(webview, extensionUri) {
 function register(context, options) {
   reader = options?.reader ?? new OfficeReader()
   watcher = options?.follow ?? follow
+  limits = options?.limits
   const calls = { ask: q => askClaude({ ...q, places: bundled() }), changed: () => current?.panel.visible && current.refresh(false) }
   huddle = options?.huddle ?? new Huddle(calls)
   manager = options?.manager ?? new Manager(calls)

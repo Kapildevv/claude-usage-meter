@@ -118,6 +118,11 @@ have open as an office, and keeps it live:
 
   Many agents read and write files with commands, and then you see green text.
 - **Day and night** follow the computer's clock, with the same hours all year. In the evening the light is on over whoever is at work or waits for you.
+- **Your limits** hang on the board in the meeting room: the 5-hour and the weekly limit as two bars with their numbers, the same reading the status bar
+  shows. Below the picture the same stands in words, with when it was read and when each limit resets. The bars are blue at any level. Before the first reading the board says so.
+- **Folders on a desk** are the jobs its agent finished today, since midnight on this computer, in the tabs that are still open: one folder each up to
+  five, from the sixth on a number. Below the picture stands the sum, with the jobs of agents that have no desk of their own. An agent that is given more work on
+  a job it had finished counts once, and not while it works again.
 - **Phones.** Everyone has one, so nobody leaves the desk for a talk between two. A cloud over a figure means it is talking.
   - On the phone with the CEO: **CEO** stands beside the agent.
   - Two or more others on one call: the same **number** on each phone, and a dotted line between them.
@@ -195,7 +200,7 @@ stacks. Change it with `claudeUsageMeter.notify.style`.
   repository, and only while the tab is visible.
 - **The Office tab** reads the same list of sessions, the headers of the repository's agent files (`.claude/agents`), and each
   agent's small record beside its transcript, with the last 128 KB of the transcript while the agent is unfinished, and the last 256 KB of each open tab's transcript for how its agents ended. It keeps
-  agent names, their short job labels, tool names and times: no prompts, commands, file names or message text. For the question about
+  agent names, their short job labels, tool names and times, and counts how many jobs each agent finished today: no prompts, commands, file names or message text. For the question about
   a set of jobs it reads what each agent was asked and its last report.
 
 ## Privacy

@@ -219,6 +219,10 @@ function buildOffice(snap, memory = {}) {
   const desks = Math.max(MIN_DESKS, ...[...memory.desks.values()].map(d => d + 1))
   const plates = Array(desks).fill('')
   for (const f of people) plates[f.desk] = f.name
+  // A folder on a desk for each job its agent finished today. What agents without a desk of their own finished is only counted.
+  const today = snap.doneToday ?? {}
+  const piles = plates.map(name => (name && Object.hasOwn(today, name) && today[name]) || 0)
+  const finished = Object.values(today).reduce((sum, n) => sum + n, 0)
 
   // One talk per pair of figures, for the newest exchange between them.
   const talks = new Map()
@@ -268,8 +272,11 @@ function buildOffice(snap, memory = {}) {
     talks: [...talks.values()].sort((a, b) => b.at - a.at),
     desks,
     plates,
+    piles,
+    done: { total: finished, others: finished - piles.reduce((sum, n) => sum + n, 0) },
     seats,
     manager: snap.manager,
+    limits: snap.limits, // the 5-hour and the weekly limit as the status bar read them, for the wall board
     hidden: staff.length - shown.length,
     counts: { working: working.length, idle: staff.length - people.filter(f => f.state === 'working').length, waiting: states.filter(t => t.state === 'waiting').length, tabs: tabs.length },
     review: review && { at: review.over, jobs: review.jobs.length, done: review.jobs.filter(r => r.state === 'done').length, gaps: review.jobs.filter(r => r.state !== 'done').map(r => ({ name: r.type, task: r.label || r.type })) },

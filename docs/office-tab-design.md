@@ -72,6 +72,31 @@ not on the signs. `inTheDark(f)` says who: nobody in the cafeteria or the meetin
 over it, because that figure is what the tab is there to show. The manager has no lamp; its bubble is read, not its face. A light theme gets less of it: the scene `work` measures every name against its background and wants 4.5 to 1.
 Whoever is in the dark is dimmed with a CSS filter. Processor time without a graphics card (`tools/office-cost.js`): by day as much as 0.10.0, by night a tenth to a fifth more. The frames stay at 16.7 ms by day and by night.
 
+**The limits on the wall** (0.12.0; owner, 26 Dec 2026: "my 5-hour and weekly limits on the meeting room's wall board"). The status bar keeps what it drew last (`shown` in `extension.js`);
+`wallBoard()` in `format.js` picks the 5-hour and the weekly window from it, the panel puts them into the model, and `board()` in `media/office.js` makes two bars and one sentence.
+Nothing is read a second time. `limitsBoard()` fills the board in with the words, so also every 20 s: "read 3 min ago" stays true, and a limit whose reset has passed shows 0%. The board lies
+over the dark of the evening, like the signs. Its bars are blue at any level: red, green and amber mean a state here, so the board does not warn; the number does. Without a reading it says so.
+Under about 600 px the picture scrolls sideways and the board is the first thing cut; the words below carry the numbers.
+
+**Folders** (0.12.0; owner: "a folder on the desk for each job its agent finished today"). `runs()` in `office/sources.js` counts, while it walks the records it walked anyway, each job that
+ended as done since this computer's midnight, by the agent's name (`doneToday`). The model gives each desk its number (`piles`) and the sum with those of agents that have no desk
+(`done`). `pile(n)`: five folders at most, from the sixth on the number beside them. The pile lies in the place of the cup, plant or lamp, which is hidden while there is one. A stopped or
+failed job is no folder, and neither is one of a tab that has been closed: the tooltip and the words say "in the open tabs". What is counted is an agent's record, not each piece of work on
+it: an agent that is given more work on the same record (woken with a message) is no folder while it works again, and one folder when it has finished, however often it was woken.
+Seen on 26 Dec 2026: a count of 26 fell to 25 when one agent was woken.
+
+**Glass walls** (0.12.0; owner: "glass walls for the three rooms"). Towards the corridor the CEO's room, the cafeteria and the meeting room have glass in a light frame, as HR's room has. Each
+room's floor goes on under its wall, so the glass is seen through; the scene `work` asks at every pane whether the room's own floor lies under it and no plaster. The upper wall, with the
+names, the windows and the board, is plaster as before.
+
+**Soft shadows** (0.12.0). Two see-through shades make every shadow: `o-drop` under things and people, `o-cast` below a wall. Each starts no darker than a third and thins out towards its
+rim, and the ovals are about half as high again as before. They are stops of a gradient and not a blur filter: a filter under someone who walks is worked out again with
+every step. The small CSS shadows of the dot, the "!", the phone, the tag and the bubble are wider and fainter too. Processor time
+(`tools/office-cost.js`, 26 Dec 2026, 14 rounds of 4.5 s against the drawing before): at work 2.3 s against 2.2 to 2.3 s (the first six rounds 2.39 against 2.22, the next eight 2.27
+against 2.27), walking 1.8 s against 1.8 to 1.9 s. No difference that this tool can tell: the same drawing measured against a copy of itself is equal on average, and single rounds
+differ by about 15%, so a cost under a tenth would not show. 0.12.0 as a whole against 0.11.0, 8 rounds by day: at work 2.1 s against 2.1 s, walking 1.7 s against 1.7 s; by night
+2.0 s and 1.8 s. In the scenes of that tool the board has no reading and no desk has a folder, so those two are not in the number; neither moves.
+
 ## Working or not
 Measured with this rule on 1,087 agent records on 26 Dec 2026: 81 had no `finished` mark; it found 6 at work and 75 dead.
 An agent works when its tab's process is alive, it wrote something since that process started, it has not finished

@@ -400,3 +400,24 @@ test('the manager has a place of its own and is in no count; its dot is green wh
     assert.deepEqual([m.manager, m.counts, m.seats, m.desks, m.working], [manager, without.counts, without.seats, without.desks, without.working])
   }
 })
+
+test('the limits for the wall board pass through as the status bar read them; none is none', () => {
+  const limits = { five: { percent: 18, resetsAt: '2026-12-26T16:12:00Z' }, week: { percent: 77, resetsAt: '2026-12-29T14:00:00Z' }, at: NOW }
+  assert.deepEqual(office({ limits }).limits, limits)
+  assert.equal(office({}).limits, undefined)
+})
+
+test('a folder on a desk for each job its agent finished today; what other agents finished is only counted', () => {
+  const roster = [agent('fixer'), agent('qa'), agent('writer'), agent('constructor')]
+  const m = office({ roster, doneToday: { fixer: 7, qa: 1, 'general-purpose': 4, Explore: 2 } })
+  const pile = name => m.piles[m.plates.indexOf(name)]
+  assert.deepEqual([pile('fixer'), pile('qa'), pile('writer'), pile('constructor')], [7, 1, 0, 0])
+  assert.equal(m.piles.length, m.desks) // a free desk has none
+  assert.deepEqual(m.done, { total: 14, others: 6 })
+  // A helper at a desk has no plate there: what its kind finished stays among the others.
+  const helper = office({ roster, runs: [run('h1', 'general-purpose')], doneToday: { 'general-purpose': 4 } })
+  assert.deepEqual([helper.piles.reduce((s, n) => s + n, 0), helper.done], [0, { total: 4, others: 4 }])
+  // Nothing counted, as from an older reader: no piles.
+  const none = office({ roster })
+  assert.deepEqual([none.piles.every(n => n === 0), none.done], [true, { total: 0, others: 0 }])
+})

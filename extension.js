@@ -29,6 +29,7 @@ const MIN_GAP = f.MINUTE
 let plan // { at, windows } from the last good fetch
 let planError // why the last fetch gave nothing, for the tooltip
 let lastFetch = 0
+let shown // what the status bar item drew last: the windows it picked and when they were read. The Office tab's wall board shows the same.
 
 function readJson(file) {
   try {
@@ -93,6 +94,7 @@ function render(item) {
   const file = readJson(FILE)
   const now = Date.now()
   const windows = f.pickWindows(file, plan)
+  shown = file === undefined && plan === undefined ? undefined : { windows, planAt: plan?.at, fileAt: file?.at }
   if (file === undefined && plan === undefined) {
     item.text = '$(dashboard) Claude'
     item.tooltip = hover([
@@ -185,9 +187,9 @@ function activate(context) {
 
   // The Robot tab (robot/) and the Office tab (office/) stand alone: each has its own reader and status bar
   // item. A fault in one never stops the meter or the other.
-  for (const [name, tab] of [['Robot', robotTab], ['Office', officeTab]]) {
+  for (const [name, tab, options] of [['Robot', robotTab], ['Office', officeTab, { limits: () => f.wallBoard(shown) }]]) {
     try {
-      tab.register(context)
+      tab.register(context, options)
     } catch (err) {
       try {
         out.appendLine(`${name} tab not started: ${err?.message ?? err}`)

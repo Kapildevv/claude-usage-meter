@@ -2,7 +2,7 @@
 'use strict'
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { act, asked, daylight, doing, facing, factWords, floorKey, inLine, inTheDark, layout, legAt, line, move, route, saying, span, spotOf, wire } = require('../media/office.js')
+const { act, asked, board, daylight, doing, doneWords, facing, factWords, finished, floorKey, inLine, inTheDark, layout, legAt, line, move, pile, route, saying, span, spotOf, wire } = require('../media/office.js')
 
 const figure = (key, place, seat, desk) => ({ key, place, seat, desk })
 const model = (over = {}) => ({ desks: 8, plates: Array(8).fill(''), seats: { ceo: 1, cafe: 4, meeting: 0 }, figures: [], ...over })
@@ -338,4 +338,64 @@ test('the coffee machine: a place beside it for whoever is next, and a short que
     }
     assert.ok(inLine(plan, 0).x - inLine(plan, 1).x >= 28)
   }
+})
+
+test('the wall board with the limits hangs on the meeting room\'s back wall, clear of its sign and of every window', () => {
+  for (const width of [560, 640, 760, 860, 900, 1000, 1100, 1240]) for (const m of [model(), BIG]) {
+    const plan = layout(m, width)
+    const { meeting, cafe } = plan.rooms
+    const { board: b, windows } = plan.wall
+    const frame = { l: b.x - 2, r: b.x + b.w + 2, t: b.y - 2, b: b.y + b.h + 2 }
+    assert.ok(frame.t >= 2 && frame.b <= 29, `${width}: on the wall, over its skirting: ${JSON.stringify(frame)}`)
+    assert.ok(frame.l >= meeting.x + 100, `${width}: right of the room's sign`)
+    assert.ok(frame.r <= plan.width - 10, `${width}: left of the outer wall`)
+    assert.ok(b.w >= 120, 'room for two bars with their numbers')
+    for (const [i, x] of windows.entries()) {
+      const [l, r] = [x - 2, x + 58]
+      const room = x < meeting.x ? cafe : meeting
+      assert.ok(r <= frame.l - 8 || l >= frame.r + 8, `${width}: a window at ${x} under the board`)
+      assert.ok(l >= room.x + 100 && r <= room.x + room.w - 8, `${width}: a window at ${x} over its room's sign or outside the room`)
+      if (i) assert.ok(x - windows[i - 1] >= 62, `${width}: two windows in one place`)
+    }
+  }
+  // The board grew sideways, and no window was lost to it at the widths seen so far: the windows move a little closer together instead.
+  assert.deepEqual([900, 960, 1000, 1240].map(width => layout(model(), width).wall.windows.length), [3, 4, 4, 6])
+})
+
+test('the limits on the wall board: two bars with their numbers, and all of it in words', () => {
+  const now = Date.parse('2026-12-26T12:00:00Z')
+  const limits = { five: { percent: 18, resetsAt: '2026-12-26T16:12:00Z' }, week: { percent: 77, resetsAt: '2026-12-29T14:00:00Z' }, at: now - 3 * 60_000 }
+  assert.deepEqual(board(limits, now), {
+    bars: [{ key: 'five', label: '5h', share: 0.18, text: '18%' }, { key: 'week', label: '7d', share: 0.77, text: '77%' }],
+    words: 'Your limits, read 3 min ago: 5-hour 18% used, resets in 4 h 12 min. Weekly 77% used, resets in 3 days.',
+  })
+  // A reset that has passed since the reading: empty, as the status bar shows it, and never the old number.
+  const past = board({ ...limits, week: { percent: 77, resetsAt: '2026-12-26T11:30:00Z' } }, now)
+  assert.deepEqual(past.bars[1], { key: 'week', label: '7d', share: 0, text: '0%' })
+  assert.match(past.words, /Weekly 0% used: it has reset since\.$/)
+  // Over the limit: the bar is full, the number is the real one. Fractions are rounded, nonsense is empty.
+  assert.deepEqual(board({ ...limits, five: { percent: 104.4 } }, now).bars[0], { key: 'five', label: '5h', share: 1, text: '104%' })
+  assert.match(board({ ...limits, five: { percent: 104.4 } }, now).words, /5-hour 104% used\. Weekly/)
+  assert.deepEqual(board({ ...limits, five: { percent: -3 } }, now).bars[0], { key: 'five', label: '5h', share: 0, text: '0%' })
+  // One of the two was not read: its row stays, and says so.
+  const half = board({ week: limits.week, at: now - 20_000 }, now)
+  assert.deepEqual(half.bars[0], { key: 'five', label: '5h', share: 0, text: '–' })
+  assert.equal(half.words, 'Your limits, read just now: 5-hour not read. Weekly 77% used, resets in 3 days.')
+  // No reading at all: no bars, and the words say why.
+  assert.deepEqual(board(undefined, now), { bars: [], words: 'No reading of your limits yet: the status bar gets one with Claude\'s next reply.' })
+  // When it was read is not always known.
+  assert.match(board({ five: limits.five, week: limits.week }, now).words, /^Your limits: 5-hour 18% used/)
+})
+
+test('the pile on a desk: a folder for each job finished today, five at most, then the number', () => {
+  assert.deepEqual([0, 1, 5, 6, 128].map(pile), [{ folders: 0, number: '' }, { folders: 1, number: '' }, { folders: 5, number: '' }, { folders: 5, number: '6' }, { folders: 5, number: '128' }])
+  assert.deepEqual([undefined, -2, 2.9].map(pile), [{ folders: 0, number: '' }, { folders: 0, number: '' }, { folders: 2, number: '' }])
+  // In words, for the desk's tooltip: a closed tab's jobs are not among them.
+  assert.deepEqual([0, 1, 12].map(finished), ['', '1 job finished today, in the open tabs', '12 jobs finished today, in the open tabs'])
+  // And below the picture, in the order of the desks.
+  assert.equal(doneWords({ plates: ['fixer', 'qa', '', 'writer'], piles: [7, 1, 0, 0], done: { total: 14, others: 6 } }), 'Finished today, in the open tabs: 14 jobs. fixer 7, qa 1, other agents 6.')
+  assert.equal(doneWords({ plates: ['fixer'], piles: [1], done: { total: 1, others: 0 } }), 'Finished today, in the open tabs: 1 job. fixer 1.')
+  assert.equal(doneWords({ plates: [''], piles: [0], done: { total: 3, others: 3 } }), 'Finished today, in the open tabs: 3 jobs. other agents 3.')
+  assert.equal(doneWords({ plates: [''], piles: [0], done: { total: 0, others: 0 } }), '')
+  assert.equal(doneWords({ plates: [] }), '')
 })

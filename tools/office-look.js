@@ -1,7 +1,7 @@
 // node tools/office-look.js <this folder> <empty folder>: plays the office with made-up agents in a real browser, takes
 // pictures, and fails on what the unit tests cannot see: a page error, a name nobody can read, someone walking for a talk
 // that is a phone call, two ends of a call with different numbers, joy for someone who is not being paid, a cup that comes from
-// nowhere, a desk that shows other work than its agent's, a name lost in the dark. SCALE=2: finer pictures. The page's clock stands at
+// nowhere, a desk that shows other work than its agent's, a name lost in the dark, a wall board that shows other limits than were read, a pile of folders that is not its agent's. SCALE=2: finer pictures. The page's clock stands at
 // 11:00 (HOUR=22 for another); the scene `work` has hours of its own. SLOW=6: the page gets a sixth of the processor, as on a busy computer. A third argument plays one scene only: calls, back, coffee, huddle, manager, work or real. Three at a time side by side,
 // each with an empty folder of its own; all six at once are too much for `calls`, which measures two seconds.
 const fs = require('fs')
@@ -11,6 +11,7 @@ const { chromium } = require(process.env.USERPROFILE + '/.claude/tools/browser-u
 const { HUDDLE, MEET, buildOffice } = require(X + '/office/model.js')
 const { OfficeReader } = require(X + '/office/sources.js')
 const { Manager } = require(X + '/office/manager.js')
+const { pickWindows, wallBoard } = require(X + '/format.js')
 
 const body = /<body[\s\S]*<\/main>/.exec(fs.readFileSync(X + '/office/panel.js', 'utf8'))[0]
 const themes = {
@@ -27,15 +28,21 @@ const CEO = { id: 't1', title: 'Ship the release', role: 'ceo', status: 'busy', 
 const NOW = 1_800_000_000_000 // a fixed minute: who has a coffee depends on the clock
 const wrong = []
 const check = (ok, what) => ok || wrong.push(what)
+// The page reads the real clock for everything but the hour of the light, so the resets are counted from now.
+const HOURS = 3600e3
+const inTime = ms => new Date(Date.now() + ms).toISOString()
+// Jobs finished today: three for one, one for another, twelve for a third, and four for helpers, who have no desk of their own.
+const DONE = { 'code-fixer': 3, 'qa-tester': 1, 'data-analyst': 12, 'general-purpose': 4 }
+const LIMITS = () => ({ five: { percent: 18, resetsAt: inTime(4.21 * HOURS) }, week: { percent: 77, resetsAt: inTime(74 * HOURS) }, at: Date.now() - 3 * 60e3 })
 
 /** An office of its own clock: `look` moves the clock and gives the model for these runs. */
 function office(repo = 'shop-app') {
   const memory = {}
-  const o = { now: NOW, manager: { facts: [], say: 'calm', calling: false, calls: 3, tokens: 5400, limit: 60 } }
+  const o = { now: NOW, manager: { facts: [], say: 'calm', calling: false, calls: 3, tokens: 5400, limit: 60 }, limits: LIMITS(), done: DONE }
   o.run = (id, type, label, over) => ({ id, type, label, tab: 't1', state: 'working', startedAt: o.now - 600e3, wroteAt: o.now, tool: 'Bash', messages: [], ...over })
   o.look = (ms, { runs = [], past = [], tabs = [CEO] }) => {
     o.now += ms
-    return buildOffice({ repo: { key: 'k', label: repo }, repos: [{ key: 'k', label: repo, tabs: tabs.length }], roster, tabs, runs, past, lastJobs: { researcher: { label: 'Compare stores', at: NOW - 3600e3 } }, manager: o.manager, now: o.now }, memory)
+    return buildOffice({ repo: { key: 'k', label: repo }, repos: [{ key: 'k', label: repo, tabs: tabs.length }], roster, tabs, runs, past, lastJobs: { researcher: { label: 'Compare stores', at: NOW - 3600e3 } }, manager: o.manager, limits: o.limits, doneToday: o.done, now: o.now }, memory)
   }
   return o
 }
@@ -367,6 +374,83 @@ function office(repo = 'shop-app') {
     const want = { 'code-fixer': ['page'], 'code-reviewer': ['book'], 'data-analyst': ['term'], 'flutter-architect': ['lens'], 'qa-tester': ['muse'], 'reconciliation-expert': ['term'] }
     const sorted = x => Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1)))
     same(`${where}: what each desk shows`, sorted(await props()), sorted(want))
+    // The wall board: the two limits as bars with their numbers, the same in its tooltip and in words below the picture. It follows a new reading
+    // without the floor being drawn again, and says so when there is none.
+    const wall = async limits => {
+      if (limits !== 'as it is') {
+        o.limits = limits
+        await send(p, o.look(0, { runs }))
+        await p.waitForTimeout(120)
+      }
+      return p.evaluate(() => {
+        const g = document.querySelector('.floor .board')
+        const r = g.getBoundingClientRect()
+        const share = k => +(g.querySelector(`.b-row.${k} .b-used`).getAttribute('width') / g.querySelector(`.b-row.${k} .b-rail`).getAttribute('width')).toFixed(2)
+        const said = n => (getComputedStyle(n).display !== 'none' && getComputedStyle(n.parentNode).display !== 'none' ? n.textContent : '')
+        const [red, green, blue] = getComputedStyle(g.querySelector('.b-used')).fill.match(/\d+/g).map(Number)
+        return { shares: [share('five'), share('week')], numbers: [...g.querySelectorAll('.b-num')].map(said), none: said(g.querySelector('.b-none')), tip: g.querySelector('title').textContent, below: document.querySelector('#limits').textContent,
+          hovered: g.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)), blue: blue > red + 40 && blue > green + 20, sameFloor: (window.floor0 ??= document.querySelector('.floor')) === document.querySelector('.floor'), inside: r.left >= document.querySelector('#stage').getBoundingClientRect().left && r.top >= document.querySelector('#stage').getBoundingClientRect().top }
+      })
+    }
+    let b = await wall('as it is')
+    same(`${where}: the wall board`, [b.shares, b.numbers, b.none], [[0.18, 0.77], ['18%', '77%'], ''])
+    check(b.tip === b.below && /^Your limits, read 3 min ago: 5-hour 18% used, resets in 4 h 1\d min\. Weekly 77% used, resets in 3 days\.$/.test(b.below), `${where}: the limits in words: "${b.below}", in the tooltip: "${b.tip}"`)
+    check(b.hovered && b.blue && b.inside, `${where}: the wall board is covered, outside the picture, or its bars are in a colour that means a state: ${JSON.stringify(b)}`)
+    b = await wall({ five: { percent: 104 }, week: { percent: 77, resetsAt: inTime(-60e3) }, at: Date.now() })
+    same(`${where}: over the limit, and after a reset`, [b.shares, b.numbers, b.sameFloor], [[1, 0], ['104%', '0%'], true])
+    b = await wall(undefined)
+    same(`${where}: no reading`, [b.numbers, b.none, /^No reading of your limits yet/.test(b.below), b.tip === b.below], [['', ''], 'no reading yet', true, true])
+    await p.locator('#stage').screenshot({ path: `${T}/s-17-no-reading-${theme}-${hour}.png`, clip: undefined })
+    b = await wall(LIMITS())
+    same(`${where}: the wall board again`, [b.shares, b.sameFloor], [[0.18, 0.77], true])
+    // The folders: one for each job its agent finished today, five at most and then the number, in the place of the cup or the plant; said in the
+    // desk's tooltip and below the picture. They follow the count without the desks being built again.
+    const piles = async done => {
+      if (done) {
+        o.done = done
+        await send(p, o.look(0, { runs }))
+        await p.waitForTimeout(120)
+      }
+      return p.evaluate(() => {
+        const shown = n => !!n && getComputedStyle(n).display !== 'none'
+        const desks = [...document.querySelectorAll('.desk:not(.boss)')]
+        window.desks0 ??= desks
+        const out = { below: document.querySelector('#done').hidden ? '' : document.querySelector('#done').textContent, same: desks.length === desks0.length && desks.every((d, i) => d === desks0[i]), colours: new Set() }
+        for (const d of desks) {
+          const name = d.querySelector('.label').textContent
+          const folders = [...d.querySelectorAll('.pile .folder')]
+          for (const f of folders) out.colours.add(getComputedStyle(f.querySelectorAll('rect')[1]).fill)
+          const r = folders[0]?.getBoundingClientRect()
+          if (name && (folders.length || /finished today/.test(d.title))) out[name] = [folders.length, d.querySelector('.tally-n')?.textContent ?? '', shown(d.querySelector('.thing')) ? 'and the thing' : '', /\n(.+ finished today, in the open tabs)$/.exec(d.title)?.[1] ?? '', r && d.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) ? 'seen' : 'covered']
+        }
+        out.stateColours = [...out.colours].filter(c => { const [r, g, b] = c.match(/\d+/g).map(Number); return !(b > r && b >= g - 10) })
+        delete out.colours
+        return out
+      })
+    }
+    let d = await piles()
+    same(`${where}: the folders`, d, { below: 'Finished today, in the open tabs: 20 jobs. code-fixer 3, data-analyst 12, qa-tester 1, other agents 4.', same: true, 'code-fixer': [3, '', '', '3 jobs finished today, in the open tabs', 'seen'], 'data-analyst': [5, '12', '', '12 jobs finished today, in the open tabs', 'seen'], 'qa-tester': [1, '', '', '1 job finished today, in the open tabs', 'seen'], stateColours: [] })
+    d = await piles({ 'code-fixer': 4, 'flutter-architect': 6 })
+    same(`${where}: the folders follow the count`, d, { below: 'Finished today, in the open tabs: 10 jobs. code-fixer 4, flutter-architect 6.', same: true, 'code-fixer': [4, '', '', '4 jobs finished today, in the open tabs', 'seen'], 'flutter-architect': [5, '6', '', '6 jobs finished today, in the open tabs', 'seen'], stateColours: [] })
+    d = await piles({})
+    same(`${where}: no job finished today`, [d.below, Object.keys(d).length, await p.evaluate(() => [...document.querySelectorAll('.desk:not(.boss) .thing')].every(n => getComputedStyle(n).display !== 'none'))], ['', 3, true])
+    await piles(DONE)
+    // Glass towards the corridor for the three rooms: two panes each, beside the door, with the room's own floor seen through them and no plaster left there.
+    const glass = await p.evaluate(() => [...document.querySelectorAll('.floor .pane')].map(pane => {
+      const r = pane.getBoundingClientRect()
+      const under = document.elementsFromPoint(r.x + r.width / 2, r.y + r.height / 2).filter(e => e.closest('.floor')).map(e => e.getAttribute('class') ?? '')
+      return [under.find(c => /^room /.test(c)) ?? 'no floor', under.includes('plaster') ? 'plaster' : 'clear', r.width > 20 && r.height >= 12 ? 'a pane' : 'a sliver']
+    }).sort())
+    same(`${where}: glass walls`, glass, ['room cafe', 'room cafe', 'room ceo', 'room ceo', 'room meeting', 'room meeting'].map(room => [room, 'clear', 'a pane']))
+
+    // Soft shadows: what lies under a thing and what a wall casts starts no darker than a third and thins out towards its rim, so the rim is no line.
+    const shadows = await p.evaluate(() => ['o-drop', 'o-cast'].map(id => {
+      const stops = [...document.querySelectorAll(`#${id} stop`)].map(s => [+s.getAttribute('offset'), +s.getAttribute('stop-opacity')])
+      const steps = stops.slice(1).map(([at, dark], i) => (stops[i][1] - dark) / (at - stops[i][0]))
+      return [id, stops[0][1] <= 0.34 ? 'not dark' : `starts at ${stops[0][1]}`, stops.at(-1)[1] === 0 ? 'ends clear' : 'ends dark',
+        steps.every(s => s > 0) && steps.at(-1) < Math.max(...steps) / 1.5 ? 'thins out' : `ends in a rim (${steps.map(s => s.toFixed(2)).join(', ')})`]
+    }))
+    same(`${where}: soft shadows`, shadows, ['o-drop', 'o-cast'].map(id => [id, 'not dark', 'ends clear', 'thins out']))
     // The light: over those at work, and only when it is dark.
     const lights = await p.evaluate(() => ({ dark: +getComputedStyle(document.body).getPropertyValue('--dark'), on: [...document.querySelectorAll('.pool')].filter(e => +getComputedStyle(e).opacity > 0.05).map(e => e.dataset.for) }))
     const night = hour >= 20 || hour < 5
@@ -375,14 +459,14 @@ function office(repo = 'shop-app') {
     await covered(p, where)
     await shot(p, `15-work-${theme}-${hour}`)
     // How well the names stand out: their colour against what lies behind them, the words themselves taken away.
-    const words = await p.evaluate(() => [...document.querySelectorAll('.desk .label, .floor .sign, .fig .name')].filter(n => n.textContent && getComputedStyle(n).display !== 'none').map(n => {
+    const words = await p.evaluate(() => [...document.querySelectorAll('.desk .label, .floor .sign, .floor .chalk, .fig .name')].filter(n => n.textContent && getComputedStyle(n).display !== 'none').map(n => {
       const range = document.createRange()
       range.selectNodeContents(n)
       const r = range.getBoundingClientRect()
       const s = getComputedStyle(n)
       return r.width && { text: n.textContent, colour: n.namespaceURI.endsWith('svg') ? s.fill : s.color, x: r.x + scrollX, y: r.y + scrollY, w: r.width, h: r.height }
     }).filter(Boolean))
-    const hidden = await p.addStyleTag({ content: '.desk .label, .fig .name { color: transparent !important } .floor .sign { fill: transparent !important }' })
+    const hidden = await p.addStyleTag({ content: '.desk .label, .fig .name { color: transparent !important } .floor .sign, .floor .chalk { fill: transparent !important }' })
     const bare = (await p.screenshot({ fullPage: true })).toString('base64')
     await hidden.evaluate(n => n.remove())
     const poor = await p.evaluate(async ({ bare, words }) => {
@@ -403,7 +487,7 @@ function office(repo = 'shop-app') {
         return { text: w.text, contrast: +((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)).toFixed(1) }
       }).sort((a, b) => a.contrast - b.contrast)
     }, { bare, words })
-    console.log(`${where}: ${words.length} names and signs, the faintest ${JSON.stringify(poor[0])}`)
+    console.log(`${where}: ${words.length} names, signs and numbers, the faintest ${JSON.stringify(poor[0])}`)
     check(poor[0].contrast >= 4.5, `${where}: hard to read: ${JSON.stringify(poor.filter(w => w.contrast < 4.5))}`)
     // Another tool, then a talk: the picture follows at once, and on the phone no hand is left for a book.
     const next = runs.map(r => (r.type === 'data-analyst' ? { ...r, tool: 'Read', messages: [{ at: o.now + 1000, to: 'code-reviewer' }] } : r))
@@ -454,7 +538,11 @@ function office(repo = 'shop-app') {
     const repo = reader.snapshot().repos.filter(r => r.tabs)[n]
     if (!repo) return console.log(`no open tab for picture ${n + 1} of a real office`)
     const p = await open(theme, width)
-    await send(p, buildOffice({ ...reader.snapshot({ pick: repo.key }), manager: new Manager({ dir: `${T}/no-calls` }).look(reader.everyone(), { limit: 0 }) }, {}))
+    let read
+    try {
+      read = JSON.parse(fs.readFileSync(process.env.USERPROFILE + '/.claude/usage-meter/latest.json', 'utf8'))
+    } catch {}
+    await send(p, buildOffice({ ...reader.snapshot({ pick: repo.key }), manager: new Manager({ dir: `${T}/no-calls` }).look(reader.everyone(), { limit: 0 }), limits: wallBoard(read && { windows: pickWindows(read, undefined), fileAt: read.at }) }, {}))
     await p.waitForTimeout(400)
     same('everyone has a phone', (await see(p)).without, 0)
     await shot(p, `real-${theme}-${repo.label.replace(/[^\w-]/g, '')}`)

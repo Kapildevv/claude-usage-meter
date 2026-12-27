@@ -19,6 +19,7 @@
   const GATE_X = 36
   const COUNTER = 104 // from the cafeteria's right wall to the left end of its counter, where the machine stands
   const MANAGER = 46 // what the corridor gains in height for the manager and the speech bubble
+  const BOARD = 132 // the board with the limits on the meeting room's wall: two bars with their numbers
 
   /**
    * Chairs on both sides of one long table, and back rows in front of it for a big team. In the order they fill:
@@ -98,7 +99,15 @@
       spots.manager = [{ place: 'manager', x, y: high + 86, room: 60, bubble: { x: x - 34 - w, y: high + 26, w, h: 68 } }]
     }
     const machine = { place: 'cafe', x: rooms.cafe.x + rooms.cafe.w - COUNTER - 8, y: 78, room: 40 }
-    return { width, height, rooms, spots, desks, table, machine, corridor, bottom, gate: { place: 'gate', x: GATE_X, y: bottom }, outside: { place: 'gate', x: GATE_X, y: height + 70 } }
+    // On the back wall: the board at the right end of the meeting room, and as many windows as fit between it and the room's sign, a little closer
+    // together where that saves one. A window is 60 wide with its frame.
+    const board = { x: rooms.meeting.x + rooms.meeting.w - BOARD - 16, y: 5, w: BOARD, h: 21 }
+    const [first, free] = [rooms.meeting.x + 110, board.x - 12 - (rooms.meeting.x + 108)]
+    const count = clamp(Math.floor((free + 12) / 72), 0, 5)
+    const step = count > 1 ? Math.min(74, (free - 60) / (count - 1)) : 0
+    const inCafe = Array.from({ length: clamp(Math.floor((rooms.cafe.w - 250) / 74), 0, 3) }, (_, i) => rooms.cafe.x + 112 + i * 74)
+    const wall = { board, windows: [...inCafe, ...Array.from({ length: count }, (_, i) => Math.round(first + i * step))] }
+    return { width, height, rooms, spots, desks, table, machine, wall, corridor, bottom, gate: { place: 'gate', x: GATE_X, y: bottom }, outside: { place: 'gate', x: GATE_X, y: height + 70 } }
   }
 
   function spotOf(plan, f) {
@@ -251,6 +260,38 @@
     return { text: [...facts.slice(0, 2).map(f => factWords(f, now)), ...(facts.length > 2 ? [`And ${facts.length - 2} more.`] : [])].join(' '), when: 'now' }
   }
 
+  /**
+   * The wall board in the meeting room: the 5-hour and the weekly limit, each as a share of its bar with its number, and all of it
+   * in words. A limit whose reset has passed since the reading is empty, as the status bar shows it.
+   */
+  function board(limits, now) {
+    if (!limits) return { bars: [], words: 'No reading of your limits yet: the status bar gets one with Claude\'s next reply.' }
+    const one = (key, label, name, w) => {
+      if (!w) return { bar: { key, label, share: 0, text: '–' }, words: `${name} not read.` }
+      const left = Date.parse(w.resetsAt ?? '') - now
+      const percent = left <= 0 ? 0 : Math.max(0, Math.round(Number(w.percent) || 0))
+      return { bar: { key, label, share: Math.min(1, percent / 100), text: `${percent}%` }, words: `${name} ${percent}% used${left <= 0 ? ': it has reset since' : left > 0 ? `, resets in ${span(left)}` : ''}.` }
+    }
+    const rows = [one('five', '5h', '5-hour', limits.five), one('week', '7d', 'Weekly', limits.week)]
+    const read = limits.at ? `, read ${now - limits.at < 60_000 ? 'just now' : `${span(now - limits.at)} ago`}` : ''
+    return { bars: rows.map(r => r.bar), words: `Your limits${read}: ${rows.map(r => r.words).join(' ')}` }
+  }
+
+  /** The pile on a desk: a folder for each job its agent finished today, five at most; from the sixth on a number says how many. */
+  function pile(n) {
+    const jobs = Math.max(0, Math.floor(n) || 0)
+    return { folders: Math.min(5, jobs), number: jobs > 5 ? String(jobs) : '' }
+  }
+  /** The same for the desk's tooltip. Jobs of a tab that was closed since are not among them. */
+  const finished = n => (n > 0 ? `${n} ${n === 1 ? 'job' : 'jobs'} finished today, in the open tabs` : '')
+  /** The piles in words, below the picture, in the order of the desks. */
+  function doneWords({ plates, piles = [], done }) {
+    if (!done?.total) return ''
+    const each = plates.map((name, i) => [name, piles[i]]).filter(([name, n]) => name && n > 0).map(([name, n]) => `${name} ${n}`)
+    if (done.others > 0) each.push(`other agents ${done.others}`)
+    return `Finished today, in the open tabs: ${done.total} ${done.total === 1 ? 'job' : 'jobs'}. ${each.join(', ')}.`
+  }
+
   /** The two lines about Claude under the picture: its last word, and what it cost. A limit of 0 means it is not asked. */
   function asked(m, now) {
     const last = m.word ? `Last word, ${saying({ ...m, say: 'word' }, now).when}: ${m.word.text}` : ''
@@ -261,7 +302,7 @@
     }
   }
 
-  if (typeof module !== 'undefined') module.exports = { act, asked, daylight, doing, facing, factWords, floorKey, inLine, inTheDark, layout, legAt, line, move, route, saying, span, spotOf, wire }
+  if (typeof module !== 'undefined') module.exports = { act, asked, board, daylight, doing, doneWords, facing, factWords, finished, floorKey, inLine, inTheDark, layout, legAt, line, move, pile, route, saying, span, spotOf, wire }
   if (typeof document === 'undefined') return
 
   // ---- drawing -----------------------------------------------------------
@@ -297,7 +338,9 @@
     svg('svg', { class: 'shades', width: 0, height: 0, 'aria-hidden': 'true' }, svg('defs', {},
       svg('linearGradient', { id: 'o-body', x1: 0, y1: 0, x2: 1, y2: 1 }, stop(0, W, 0.34), stop(0.42, W, 0), stop(1, K, 0.3)),
       svg('radialGradient', { id: 'o-ball', cx: 0.36, cy: 0.28, r: 0.8 }, stop(0, W, 0.42), stop(0.45, W, 0), stop(1, K, 0.24)),
-      svg('radialGradient', { id: 'o-drop' }, stop(0, K, 0.42), stop(0.6, K, 0.2), stop(1, K, 0)),
+      // Shadows are soft: no darker than a third in the middle, and thinning out towards the rim, so the rim is no line. Stops only: a blur would be paid for
+      // with every step somebody takes.
+      svg('radialGradient', { id: 'o-drop' }, stop(0, K, 0.34), stop(0.3, K, 0.27), stop(0.55, K, 0.15), stop(0.78, K, 0.05), stop(1, K, 0)),
       svg('linearGradient', { id: 'o-top', x1: 0, y1: 0, x2: 1, y2: 1 }, stop(0, W, 0.32), stop(0.6, W, 0.04), stop(1, K, 0.08)),
       svg('linearGradient', { id: 'o-front', x1: 0, y1: 0, x2: 0, y2: 1 }, stop(0, K, 0.12), stop(1, K, 0.42)),
       svg('linearGradient', { id: 'o-wall', x1: 0, y1: 0, x2: 0, y2: 1 }, stop(0, W, 0.2), stop(0.5, W, 0), stop(1, K, 0.24)),
@@ -307,7 +350,7 @@
       svg('radialGradient', { id: 'o-pool' }, stop(0, '#ffdf9e', 0.62), stop(0.55, '#ffcf80', 0.3), stop(1, '#ffc56b', 0)),
       svg('radialGradient', { id: 'o-glow' }, stop(0, '#e8f3ff', 0.34), stop(0.6, '#cfe4ff', 0.14), stop(1, '#cfe4ff', 0)),
       svg('linearGradient', { id: 'o-beam', x1: 0, y1: 0, x2: 0, y2: 1 }, stop(0, '#ffe7a8', 0.85), stop(1, '#ffdf9e', 0.1)),
-      svg('linearGradient', { id: 'o-cast', x1: 0, y1: 0, x2: 0, y2: 1 }, stop(0, K, 0.3), stop(1, K, 0)),
+      svg('linearGradient', { id: 'o-cast', x1: 0, y1: 0, x2: 0, y2: 1 }, stop(0, K, 0.26), stop(0.3, K, 0.13), stop(0.65, K, 0.04), stop(1, K, 0)),
       svg('linearGradient', { id: 'o-light', x1: 0, y1: 0, x2: 0.6, y2: 1 }, stop(0, W, 0.1), stop(0.5, W, 0), stop(1, K, 0.1)),
       svg('linearGradient', { id: 'o-glass', x1: 0, y1: 0, x2: 1, y2: 1 }, stop(0, '#d9f0ff', 0.95), stop(0.5, '#9ccbee', 0.9), stop(1, '#6f9fcb', 0.95)),
       svg('linearGradient', { id: 'o-cloud', x1: 0, y1: 0, x2: 0, y2: 1 }, stop(0, '#ffffff', 1), stop(1, '#cfdcec', 1)),
@@ -378,7 +421,7 @@
         ...lit('o-ball', 'circle', { cx: x + 3.4, cy: 43, r: 3.1 }, skin),
         ...held)
     return svg('svg', { class: 'person', viewBox: '0 0 48 62', width: 48, height: 62, 'aria-hidden': 'true' },
-      svg('ellipse', { cx: 24, cy: 58.5, rx: 17, ry: 3.5, fill: 'url(#o-drop)' }),
+      svg('ellipse', { cx: 24, cy: 58.5, rx: 18, ry: 5, fill: 'url(#o-drop)' }),
       leg('l', 16),
       leg('r', 24.8),
       arm('r', 34.2, f.kind === 'hr' ? svg('g', { class: 'cash' }, ...note(30, 42)) : f.kind === 'manager' ? svg('g', { class: 'clipboard' },
@@ -430,7 +473,7 @@
   function plant(x, y) {
     const leaf = (dx, dy, lean) => lit('o-body', 'path', { d: `M${x} ${y - 14}q${dx - lean} ${dy * 0.35} ${dx} ${dy}q${lean - dx * 0.1} ${-dy * 0.6} ${-dx} ${-dy}z` }, { class: 'leafy' })
     return [
-      svg('ellipse', { cx: x, cy: y, rx: 15, ry: 3.5, fill: 'url(#o-drop)' }),
+      svg('ellipse', { cx: x, cy: y, rx: 16, ry: 5, fill: 'url(#o-drop)' }),
       ...leaf(-17, -16, 6), ...leaf(17, -17, -6), ...leaf(-10, -29, 7), ...leaf(11, -30, -7), ...leaf(1, -36, 6),
       ...lit('o-side', 'path', { d: `M${x - 9} ${y - 15}h18l-2.5 15h-13z` }, { class: 'pot' }),
       ...lit('o-top', 'rect', { x: x - 10.5, y: y - 17, width: 21, height: 4.5, rx: 1.5 }, { class: 'pot' }),
@@ -452,7 +495,8 @@
     const hr = plan.rooms.hr
     const floors = [[work, 'work', 'o-planks'], [ceo, 'ceo', 'o-carpet'], [cafe, 'cafe', 'o-tiles'], [meeting, 'meeting', 'o-carpet'], [hr, 'hr', 'o-carpet']]
     for (const [r, cls, pattern] of floors) {
-      const box = { x: r.x, y: r.y, width: r.w, height: r.h }
+      // The three rooms' floors go on under their glass wall: it is seen through.
+      const box = { x: r.x, y: r.y, width: r.w, height: r.h + (r === ceo || r === cafe || r === meeting ? LOW : 0) }
       put(svg('rect', { ...box, class: `room ${cls}` }), svg('rect', { ...box, fill: `url(#${pattern})` }), svg('rect', { ...box, fill: 'url(#o-light)' }))
     }
 
@@ -467,8 +511,7 @@
       put(lit('o-wall', 'rect', { x, y: 5, width: 72, height: 21, rx: 1 }, { class: 'wood' }), svg('rect', { x: x + 2.5, y: 7, width: 67, height: 16.5, fill: K, 'fill-opacity': 0.42 }))
       books.forEach((fill, i) => put(lit('o-side', 'rect', { x: x + 5 + i * 6.4, y: 9.5 + (i * 5) % 4, width: 5, height: 14 - (i * 5) % 4 }, { fill })))
     }
-    const windows = [...Array(clamp(Math.floor((cafe.w - 250) / 74), 0, 3)).keys()].map(i => cafe.x + 112 + i * 74)
-    windows.push(...[...Array(clamp(Math.floor((meeting.w - 250) / 74), 0, 5)).keys()].map(i => meeting.x + 122 + i * 74))
+    const { windows } = plan.wall
     windows.forEach((x, i) => {
       // The sky of this hour; the moon stands in one window only. By day its light falls on the floor.
       const stars = [[7, 5], [15, 13], [22, 4], [34, 9], [41, 15], [50, 6]].map(([dx, dy]) => svg('circle', { cx: x + ((dx + i * 17) % 54) + 1, cy: 5 + ((dy + i * 7) % 17) + 1.5, r: (dx + i) % 3 ? 0.6 : 0.95 }))
@@ -476,15 +519,19 @@
       put(svg('rect', { class: 'frame', x: x - 2, y: 3, width: 60, height: 24, rx: 1.5 }), svg('rect', { x, y: 5, width: 56, height: 20, fill: 'url(#o-sky)' }), svg('g', { class: 'stars' }, ...stars, ...moon), svg('path', { class: 'bar', d: `M${x + 28} 5v20` }), svg('path', { class: 'shine', d: `M${x + 6} 25l12-20h6l-12 20zM${x + 36} 25l12-20h3l-12 20z` }),
         svg('path', { class: 'sun', d: `M${x + 4} 44h23l24 78h-23zM${x + 31} 44h23l24 78h-23z` }))
     })
-    if (meeting.w >= 230) {
-      const x = meeting.x + meeting.w - 98
-      put(svg('rect', { class: 'frame', x: x - 2, y: 3, width: 86, height: 25, rx: 2 }), lit('o-top', 'rect', { x, y: 5, width: 82, height: 21, rx: 1 }, { fill: '#f3f5f8' }),
-        svg('path', { d: `M${x + 7} 20l8-6 7 4 10-8`, fill: 'none', stroke: '#3f8fa8', 'stroke-width': 1.6 }), svg('path', { d: `M${x + 42} 11h30m-30 5h22m-22 5h27`, stroke: '#5a76c7', 'stroke-width': 1.6 }))
+    // The board with the limits: a bar and a number for the 5-hour and for the weekly one. Drawn empty: limitsBoard() fills it in, because the floor is
+    // drawn again only when it changes shape. Over the dark of the evening, like the signs: it is there to be read.
+    {
+      const b = plan.wall.board
+      const bar = (key, label, y) => svg('g', { class: `b-row ${key}` }, svg('text', { class: 'chalk', x: b.x + 5, y: y + 6.6 }, label), svg('rect', { class: 'b-rail', x: b.x + 22, y, width: b.w - 56, height: 6, rx: 3 }),
+        svg('rect', { class: 'b-used', x: b.x + 22, y, width: 0, height: 6, rx: 3 }), svg('text', { class: 'chalk b-num', x: b.x + b.w - 4, y: y + 6.6, 'text-anchor': 'end' }))
+      signs.push(svg('g', { class: 'board' }, svg('title', {}), svg('rect', { class: 'frame', x: b.x - 2, y: b.y - 2, width: b.w + 4, height: b.h + 4, rx: 2 }), ...lit('o-top', 'rect', { x: b.x, y: b.y, width: b.w, height: b.h, rx: 1 }, { fill: '#f3f5f8' }),
+        svg('rect', { class: 'dusk', x: b.x, y: b.y, width: b.w, height: b.h, rx: 1 }), bar('five', '5h', b.y + 3), bar('week', '7d', b.y + 12), svg('text', { class: 'chalk b-none', x: b.x + b.w / 2, y: b.y + 14, 'text-anchor': 'middle' }, 'no reading yet')))
     }
 
     // The coffee counter: a block with its machine, cups and jug.
     const cx = cafe.x + cafe.w - COUNTER
-    put(svg('ellipse', { cx: cx + 46, cy: 61, rx: 52, ry: 5, fill: 'url(#o-drop)' }),
+    put(svg('ellipse', { cx: cx + 46, cy: 61, rx: 54, ry: 7, fill: 'url(#o-drop)' }),
       lit('o-front', 'rect', { x: cx, y: 38, width: 92, height: 22, rx: 1.5 }, { class: 'wood' }),
       svg('path', { d: `M${cx + 31} 41v16M${cx + 62} 41v16`, stroke: K, 'stroke-opacity': 0.35 }),
       lit('o-top', 'path', { d: `M${cx + 3} 31h86l5 8h-96z` }, { class: 'stone' }),
@@ -498,13 +545,13 @@
       const next = plan.spots.cafe[i + 1]
       if (i % cafe.cols % 2 || next?.y !== s.y) return
       const x = (s.x + next.x) / 2
-      put(svg('ellipse', { cx: x, cy: s.y - 1, rx: 14, ry: 3.5, fill: 'url(#o-drop)' }), lit('o-side', 'path', { d: `M${x - 1.8} ${s.y - 20}h3.6v17l4 2.5h-11.6l4-2.5z` }, { class: 'steel' }),
+      put(svg('ellipse', { cx: x, cy: s.y - 1, rx: 15, ry: 5, fill: 'url(#o-drop)' }), lit('o-side', 'path', { d: `M${x - 1.8} ${s.y - 20}h3.6v17l4 2.5h-11.6l4-2.5z` }, { class: 'steel' }),
         svg('ellipse', { class: 'edge', cx: x, cy: s.y - 19, rx: 15, ry: 5 }), lit('o-top', 'ellipse', { cx: x, cy: s.y - 21.5, rx: 15, ry: 5 }, { class: 'wood' }))
     })
     const free = (r, l, right) => !plan.spots.cafe.some(s => s.y > r.h - 70 && s.x + 40 > l && s.x - 40 < right)
     if (cafe.w >= 320 && free(cafe, cafe.x + cafe.w - 121, cafe.x + cafe.w)) {
       const [x, y] = [cafe.x + cafe.w - 118, cafe.h - 56]
-      put(svg('ellipse', { cx: x + 52, cy: y + 41, rx: 58, ry: 5, fill: 'url(#o-drop)' }),
+      put(svg('ellipse', { cx: x + 52, cy: y + 41, rx: 60, ry: 7, fill: 'url(#o-drop)' }),
         lit('o-body', 'rect', { x: x + 4, y, width: 96, height: 32, rx: 7 }, { class: 'sofa' }),
         lit('o-top', 'rect', { x: x + 9, y: y + 17, width: 42, height: 13, rx: 4 }, { class: 'sofa' }), lit('o-top', 'rect', { x: x + 53, y: y + 17, width: 42, height: 13, rx: 4 }, { class: 'sofa' }),
         lit('o-front', 'rect', { x: x + 6, y: y + 28, width: 92, height: 10, rx: 3 }, { class: 'sofa' }),
@@ -526,7 +573,7 @@
       }
     }
 
-    for (const s of plan.spots.meeting) if (s.side === 'near') put(svg('g', { class: 'seat' }, svg('ellipse', { cx: s.x, cy: s.y + 1, rx: 19, ry: 4, fill: 'url(#o-drop)' }), svg('path', { class: 'pole', d: `M${s.x} ${s.y - 8}v10M${s.x - 9} ${s.y + 3}h18` }), ...backrest(s.x, s.y - 32)))
+    for (const s of plan.spots.meeting) if (s.side === 'near') put(svg('g', { class: 'seat' }, svg('ellipse', { cx: s.x, cy: s.y + 1, rx: 20, ry: 5.5, fill: 'url(#o-drop)' }), svg('path', { class: 'pole', d: `M${s.x} ${s.y - 8}v10M${s.x - 9} ${s.y + 3}h18` }), ...backrest(s.x, s.y - 32)))
 
     // HR's own small room in the corner: a back wall with its sign, a safe, and glass towards the desks with a door in it.
     const door = height - 74
@@ -541,17 +588,24 @@
     // Chairs: whoever sits down covers most of theirs.
     for (const s of [...plan.desks, ...plan.spots.ceo, ...plan.spots.payroll]) {
       const cls = s.place === 'desk' ? 'chair' : 'chair fine'
-      put(svg('ellipse', { cx: s.x, cy: s.y - 2, rx: 19, ry: 4, fill: 'url(#o-drop)' }), svg('rect', { class: 'pole-fill', x: s.x - 2, y: s.y - 16, width: 4, height: 12 }), lit('o-body', 'rect', { x: s.x - 17, y: s.y - 42, width: 34, height: 28, rx: 8 }, { class: cls }), lit('o-top', 'rect', { x: s.x - 15, y: s.y - 18, width: 30, height: 7, rx: 3.5 }, { class: cls }))
+      put(svg('ellipse', { cx: s.x, cy: s.y - 2, rx: 20, ry: 5.5, fill: 'url(#o-drop)' }), svg('rect', { class: 'pole-fill', x: s.x - 2, y: s.y - 16, width: 4, height: 12 }), lit('o-body', 'rect', { x: s.x - 17, y: s.y - 42, width: 34, height: 28, rx: 8 }, { class: cls }), lit('o-top', 'rect', { x: s.x - 15, y: s.y - 18, width: 30, height: 7, rx: 3.5 }, { class: cls }))
     }
 
-    // The wall between the rooms and the desks, open at each door; then the walls between the rooms.
+    // The wall between the rooms and the desks, open at each door: glass in a light frame, as in HR's room, with the room's own floor seen through
+    // it. Then the walls between the rooms, each ending in a post where it meets the glass.
     for (const r of [ceo, cafe, meeting]) {
       for (const [a, b] of [[r.x, r.door.x - 24], [r.door.x + 24, r.x + r.w]]) {
-        put(svg('rect', { x: a, y: r.h + LOW, width: b - a, height: 10, fill: 'url(#o-cast)' }), lit('o-wall', 'rect', { x: a, y: r.h, width: b - a, height: LOW }, { class: 'plaster' }), svg('rect', { class: 'cap', x: a, y: r.h - 4, width: b - a, height: 5 }), svg('rect', { class: 'skirting', x: a, y: r.h + LOW - 3, width: b - a, height: 3 }))
+        const panes = Math.max(1, Math.round((b - a) / 62))
+        const step = (b - a) / panes
+        const shine = i => `M${a + step * (i + 0.22)} ${r.h + LOW}l9-${LOW}h5l-9 ${LOW}zm12 0l9-${LOW}h2l-9 ${LOW}z`
+        put(svg('rect', { x: a, y: r.h + LOW, width: b - a, height: 8, fill: 'url(#o-cast)', opacity: 0.45 }), svg('rect', { class: 'pane', x: a, y: r.h, width: b - a, height: LOW, fill: 'url(#o-glass)' }),
+          svg('path', { class: 'shine', d: Array.from({ length: panes }, (_, i) => shine(i)).join('') }), Array.from({ length: panes - 1 }, (_, i) => svg('rect', { class: 'frame', x: a + step * (i + 1) - 1, y: r.h, width: 2, height: LOW })),
+          svg('rect', { class: 'frame', x: a, y: r.h - 2, width: b - a, height: 3 }), svg('rect', { class: 'frame', x: a, y: r.h + LOW - 2.5, width: b - a, height: 2.5 }))
       }
       for (const x of [r.door.x - 27, r.door.x + 23]) put(lit('o-side', 'rect', { x, y: r.h - 6, width: 4, height: LOW + 6 }, { class: 'wood' }))
     }
-    for (const r of [cafe, meeting]) put(svg('rect', { x: r.x + 3, y: TALL, width: 9, height: r.h - TALL, fill: 'url(#o-side)', opacity: 0.5 }), lit('o-side', 'rect', { x: r.x - 3.5, y: 0, width: 7, height: r.h }, { class: 'cap' }))
+    for (const r of [cafe, meeting]) put(svg('rect', { x: r.x + 3, y: TALL, width: 9, height: r.h - TALL, fill: 'url(#o-side)', opacity: 0.5 }), lit('o-side', 'rect', { x: r.x - 3.5, y: 0, width: 7, height: r.h }, { class: 'cap' }),
+      lit('o-side', 'rect', { x: r.x - 3.5, y: r.h - 2, width: 7, height: LOW + 2 }, { class: 'cap' }))
     text('sign', 14, work.y + LOW + 22, 'Work stations')
 
     // The outer wall and the gate: a glass door standing open, with its mat.
@@ -581,7 +635,26 @@
     return svg('svg', { class: 'floor', width, height, 'aria-hidden': 'true' }, ...parts)
   }
 
-  // On the right half of a desk; the left one belongs to the second screen.
+  // No red, green or amber for a folder either.
+  const FOLDERS = ['#6f9bd8', '#9a8bd6', '#7fb3e6', '#8fa0b8', '#b08ad0']
+  /** The folders of the jobs finished today, the lowest first, each lying a little off the one below; over them the number, once there are more than five. */
+  function folders(n) {
+    const { folders: count, number } = pile(n)
+    const off = [0, -1.2, 0.9, -0.5, 1.1]
+    const one = i => {
+      const [x, y] = [74.5 + off[i], 26.3 - i * 3.3]
+      return svg('g', { class: 'folder' }, svg('rect', { x: x + 16, y: y + 0.6, width: 2, height: 2, fill: '#fbfbf7' }), ...lit('o-front', 'rect', { x, y, width: 17, height: 3.2, rx: 0.6 }, { fill: FOLDERS[i] }),
+        svg('rect', { x: x + 2, y: y + 0.8, width: 5, height: 1.6, rx: 0.3, fill: '#fbfbf7', 'fill-opacity': 0.85 }),
+        ...(i === count - 1 ? lit('o-top', 'path', { d: `M${x + 1.6} ${y - 2.6}h14l1.4 2.6h-17z` }, { fill: FOLDERS[i] }) : []))
+    }
+    return [
+      ...(count ? [svg('ellipse', { cx: 83.5, cy: 29.8, rx: 11, ry: 1.7, fill: K, 'fill-opacity': 0.2 })] : []),
+      ...Array.from({ length: count }, (_, i) => one(i)),
+      ...(number ? [svg('rect', { class: 'tally', x: 75, y: -0.5, width: 17, height: 10, rx: 3 }), svg('text', { class: 'tally-n', x: 83.5, y: 7.2, 'text-anchor': 'middle' }, number)] : []),
+    ]
+  }
+
+  // On the right half of a desk; the left one belongs to the second screen. Once there is a folder, the pile lies in its place.
   const THINGS = [
     () => [svg('path', { d: 'M77 18h7v5a2 2 0 0 1-2 2h-3a2 2 0 0 1-2-2z', fill: '#f4f6f9', stroke: '#0003', 'stroke-width': 0.6 })],
     () => [svg('path', { d: 'M74 25l14-1 3 4-16 1z', fill: '#f3f5f8', stroke: '#0003', 'stroke-width': 0.6 }), svg('path', { d: 'M77 26l9-.6', stroke: '#8b97a8', 'stroke-width': 0.8 })],
@@ -614,7 +687,7 @@
   function desk(spot, cls, things) {
     const node = el('div', { class: `desk ${cls}` },
       svg('svg', { viewBox: '0 0 96 54', width: 96, height: 54, 'aria-hidden': 'true' },
-        svg('ellipse', { cx: 48, cy: 49.5, rx: 47, ry: 4, fill: 'url(#o-drop)' }),
+        svg('ellipse', { cx: 48, cy: 49.5, rx: 49, ry: 6, fill: 'url(#o-drop)' }),
         ...lit('o-front', 'rect', { x: 5, y: 34, width: 86, height: 15, rx: 1 }, { class: 'wood' }),
         ...lit('o-top', 'path', { d: 'M9 22h78l7 9H2z' }, { class: 'wood' }),
         svg('path', { class: 'edge', d: 'M2 31h92v3.5H2z' }),
@@ -626,7 +699,8 @@
         ...lit('o-metal', 'rect', { x: 29.5, y: 0, width: 37, height: 22, rx: 2.4 }, { class: 'silver' }),
         svg('rect', { class: 'rim', x: 29.8, y: 0.3, width: 36.4, height: 21.4, rx: 2.2 }),
         ...(things === cashbox ? [] : [laptop()]), // HR's money lies there
-        ...things(),
+        svg('g', { class: 'thing' }, ...things()),
+        svg('g', { class: 'pile' }),
         handset()),
       el('span', { class: 'label' }))
     node.style.left = `${spot.x}px`
@@ -893,11 +967,32 @@
     deskNodes.forEach((node, i) => {
       const label = node.querySelector('.label')
       label.textContent = at.get(i)?.name ?? model.plates[i]
-      node.title = at.has(i) ? tip(at.get(i), Date.now()) : model.plates[i] ? `${model.plates[i]}'s desk` : 'A free desk'
+      // The pile is laid again only when its number changes: the desks are built once for a floor.
+      const n = model.piles?.[i] ?? 0
+      if (node.dataset.pile !== String(n)) {
+        node.dataset.pile = n
+        node.querySelector('.pile').replaceChildren(...folders(n))
+      }
+      node.title = [at.has(i) ? tip(at.get(i), Date.now()) : model.plates[i] ? `${model.plates[i]}'s desk` : 'A free desk', finished(n)].filter(Boolean).join('\n')
     })
     talks()
     stations()
     words()
+  }
+
+  /** The limits: on the wall board, in its tooltip and in words below the picture. */
+  function limitsBoard() {
+    const { bars, words } = board(model.limits, Date.now())
+    $('limits').textContent = words
+    const g = document.querySelector('.floor .board')
+    if (!g) return
+    g.querySelector('title').textContent = words
+    g.classList.toggle('blank', !bars.length)
+    for (const { key, share, text } of bars) {
+      const row = g.querySelector(`.b-row.${key}`)
+      row.querySelector('.b-used').setAttribute('width', share ? Math.max(3, share * row.querySelector('.b-rail').getAttribute('width')).toFixed(1) : 0)
+      row.querySelector('.b-num').textContent = text
+    }
   }
 
   /** The manager: the bubble in the picture, and below it all it knows, its last word and what that cost. */
@@ -941,6 +1036,9 @@
     $('note').hidden = !model.note
     $('stage').setAttribute('aria-label', `Office of ${repo?.label ?? 'no repository'}: ${counts.working} agents working, ${counts.idle} idle, ${counts.waiting} tabs waiting for you. The table below lists who is at work.`)
     boss()
+    limitsBoard()
+    $('done').textContent = doneWords(model)
+    $('done').hidden = !$('done').textContent
     review()
     const rows = [...model.working].sort((a, b) => a.startedAt - b.startedAt)
     $('jobs').hidden = !rows.length

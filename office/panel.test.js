@@ -81,7 +81,8 @@ test('the Office tab: opens, draws, and obeys only two words from its page', () 
       watched.push(w)
       return w
     }
-    require('./panel.js').register(context, { reader, huddle, manager, follow })
+    let reading = { five: { percent: 18, resetsAt: '2026-12-26T16:12:00Z' }, week: { percent: 77, resetsAt: '2026-12-29T14:00:00Z' }, at: 4 }
+    require('./panel.js').register(context, { reader, huddle, manager, follow, limits: () => reading })
     assert.deepEqual([seen.items[0].id, seen.items[0].command, seen.items[0].shown], ['claudeUsageMeter.office', 'claudeUsageMeter.showOffice', true])
     assert.deepEqual([reads, watched], [[], []]) // nothing is read or watched until the tab is open
     settings.officeItem = false
@@ -104,6 +105,8 @@ test('the Office tab: opens, draws, and obeys only two words from its page', () 
     assert.deepEqual(reads, [{ folders: ['C:\\work\\app'], pick: undefined }])
     assert.equal(seen.posted[0].type, 'office')
     assert.equal(seen.posted[0].model.figures[0].key, 'ceo')
+    assert.deepEqual(seen.posted[0].model.limits, reading) // for the wall board: what the status bar read, and nothing read for it here
+    assert.match(page, /<p id="limits"><\/p>/)
 
     panel.say({ type: 'repo', key: 'other' }) // on the list it was sent
     assert.equal(reads[1].pick, 'other')
@@ -130,10 +133,20 @@ test('the Office tab: opens, draws, and obeys only two words from its page', () 
     const before = reads.length
     watched[0].look()
     assert.equal(reads.length, before + 1)
+    // Nothing new: nothing sent. The limits alone changed: sent. No reading: sent as none.
+    const sent = seen.posted.length
+    watched[0].look()
+    assert.equal(seen.posted.length, sent)
+    reading = { ...reading, five: { percent: 19, resetsAt: '2026-12-26T16:12:00Z' } }
+    watched[0].look()
+    assert.deepEqual([seen.posted.length, seen.posted.at(-1).model.limits.five.percent], [sent + 1, 19])
+    reading = undefined
+    watched[0].look()
+    assert.deepEqual([seen.posted.length, seen.posted.at(-1).model.limits], [sent + 2, undefined])
     panel.shift(false)
-    assert.deepEqual([watched.length, watched[0].closed, reads.length], [1, true, before + 1])
+    assert.deepEqual([watched.length, watched[0].closed, reads.length], [1, true, before + 4])
     panel.shift(true)
-    assert.deepEqual([watched.length, watched[1].closed, reads.length], [2, false, before + 2])
+    assert.deepEqual([watched.length, watched[1].closed, reads.length], [2, false, before + 5])
     panel.shift(true) // moved to another column
     assert.equal(watched.length, 2)
     seen.watched = watched
