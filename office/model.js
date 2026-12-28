@@ -5,6 +5,7 @@
 const MEET = 10_000 // how long a job given, a report or a message stays visible
 const PAY = 7_000 // and then HR's call: the way back from the meeting room, and two seconds of joy
 const HR_LINES = 4 // people HR has on the phone at once
+const NEWS = 20_000 // how long a skill that was changed or loaded keeps HR's third person at work: the folder is looked at every ten seconds
 const TOGETHER = 2_000 // jobs given out together start within one second of each other; the next ones came 20 s later or more
 const HUDDLE = 20_000 // looking back on a set of jobs: the way there, and a talk
 const VISITORS = 12 // helpers that come back for it: 95 of 100 real sets had 15 jobs or fewer
@@ -210,8 +211,12 @@ function buildOffice(snap, memory = {}) {
   // The meeting room has a chair for everyone, whoever is in it. It never shrinks: everything below it would jump.
   memory.chairs = Math.max(memory.chairs, figures.length, ...[...memory.meeting.values()].map(s => s + 1))
   const seats = { ceo: 1, cafe: coffee.cups, meeting: memory.chairs }
-  // HR is in every office, for show: Claude Code knows no such agent, so it is in no count.
-  figures.push({ key: 'hr', kind: 'hr', name: 'HR', place: 'payroll', seat: 0, state: figures.some(f => f.paid) ? 'working' : 'idle' })
+  // HR is in every office: a head, salaries (the one who calls and pays) and skills, who shows what the files say of the repository's skills.
+  // Claude Code knows no such agents, so they are in no count.
+  const pays = figures.some(f => f.paid)
+  const reads = [snap.skills?.changed, snap.skills?.loaded].some(s => s && Math.abs(now - s.at) <= NEWS)
+  const staffed = [['hr-head', 'Head of HR', pays || reads], ['hr', 'Salaries', pays], ['hr-skills', 'Skills', reads]]
+  figures.push(...staffed.map(([key, name, busy], seat) => ({ key, kind: 'hr', name, place: 'payroll', seat, state: busy ? 'working' : 'idle' })))
 
   // The office manager watches all repositories, so it is one of nobody's agents (manager.js says what it knows).
   if (snap.manager) figures.push({ key: 'manager', kind: 'manager', name: 'Manager', place: 'manager', seat: 0, state: snap.manager.calling ? 'working' : 'idle' })
@@ -277,6 +282,7 @@ function buildOffice(snap, memory = {}) {
     seats,
     manager: snap.manager,
     limits: snap.limits, // the 5-hour and the weekly limit as the status bar read them, for the wall board
+    skills: snap.skills, // for the shelf in HR's room
     hidden: staff.length - shown.length,
     counts: { working: working.length, idle: staff.length - people.filter(f => f.state === 'working').length, waiting: states.filter(t => t.state === 'waiting').length, tabs: tabs.length },
     review: review && { at: review.over, jobs: review.jobs.length, done: review.jobs.filter(r => r.state === 'done').length, gaps: review.jobs.filter(r => r.state !== 'done').map(r => ({ name: r.type, task: r.label || r.type })) },
@@ -291,4 +297,4 @@ function buildOffice(snap, memory = {}) {
   }
 }
 
-module.exports = { BREAK, HUDDLE, MAX_STAFF, MEET, MIN_DESKS, PAY, WAITS, buildOffice }
+module.exports = { BREAK, HUDDLE, MAX_STAFF, MEET, MIN_DESKS, NEWS, PAY, WAITS, buildOffice }

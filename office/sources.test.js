@@ -252,6 +252,7 @@ test('every open repository, for the manager: its tabs, who is at work, and who 
     head: `${[ended(NOW - 9 * MIN, 'failed', 'failed'), says(NOW - 8 * MIN, use('s', 'TaskStop', { task_id: 'halted' })), ended(NOW - 7 * MIN, 'halted', 'failed'), ended(NOW - 6 * MIN, 'closed', 'killed')].join('\n')}\n`,
     runs: [
       working('silent', 12 * MIN),
+      { ...working('asked', MIN), type: 'office-manager' }, // a CEO asks it something: it does not watch itself
       quiet('done', MIN, { finished: true }),
       quiet('failed', 9 * MIN),
       quiet('halted', 8 * MIN), // its tab stopped it on purpose
@@ -265,12 +266,27 @@ test('every open repository, for the manager: its tabs, who is at work, and who 
   const all = reader.everyone()
   assert.deepEqual(all.map(o => [o.label, o.tabs.map(t => [t.title, t.status, t.waitingFor])]), [['app', [['Build the app', 'busy', '']]], ['other', [['', 'waiting', 'permission prompt']]]])
   assert.deepEqual(all[0].runs.map(r => [r.id, r.state, r.lost ?? false, NOW - r.wroteAt]), [['failed', 'stopped', true, 9 * MIN], ['silent', 'working', false, 12 * MIN], ['vanished', 'stopped', true, 7 * MIN]])
+  assert.deepEqual(all[0].runs.map(r => r.inside), [undefined, 'Bash', undefined]) // still in that tool: what a CEO who asks about a delay is told
   assert.doesNotMatch(JSON.stringify(all), /secret/)
 
   // An agent whose tab was closed and opened again ended with the old one: the owner did that.
   const later = new OfficeReader({ home, alive: () => true, now: () => NOW })
   put(path.join(home, 'sessions', '11.json'), JSON.stringify({ pid: 11, sessionId: SID, cwd: path.join(home, 'work', 'app'), status: 'busy', startedAt: NOW - 1000 }))
   assert.deepEqual(later.everyone()[0].runs.map(r => r.id), ['failed'])
+})
+
+test('a question to the manager is no work in the office: no figure, no pay, no folder', () => {
+  const asks = (id, at, over) => ({ id, type: 'office-manager', label: 'Why is qa late', from: NOW - 20 * MIN, at, ...over })
+  const { root, reader } = computer({ runs: [
+    asks('now', NOW - 1000, { lines: [says(NOW - 1000, use('t', 'Bash'))] }),
+    asks('answered', NOW - 5000, { finished: true }),
+    asks('earlier', NOW - 15 * MIN, { finished: true }),
+    { id: 'qa', type: 'qa', label: 'Check', from: NOW - 20 * MIN, at: NOW - 1000, lines: [says(NOW - 1000, use('t', 'Bash'))] },
+  ] })
+  const s = reader.snapshot({ folders: [root] })
+  assert.deepEqual([...s.runs, ...s.past].map(r => r.id), ['qa'])
+  assert.doesNotMatch(JSON.stringify(s), /office-manager|Why is qa late/)
+  assert.equal(s.unreadable ?? 0, 0)
 })
 
 test('the look at everyone leaves the count of unreadable records alone', () => {
@@ -457,4 +473,44 @@ test('a record that cannot be read just now is left for a later look, and hurrie
   }
   while (reader.catchUp()) {}
   assert.deepEqual(day(), { fixer: 2 })
+})
+
+const skill = (at, name, input = {}) => says(at, use('s', 'Skill', { skill: name, args: 'secret words', ...input }))
+
+test('the skills of the repository shown: how many, which changed last, and which an open tab loaded last today', () => {
+  const lines = [
+    skill(MIDNIGHT + 5 * MIN, 'first'), // far back: found once the record is read back
+    ...Array.from({ length: 5 }, (_, i) => filler(MIDNIGHT + 10 * MIN + i, 100)),
+    skill(NOON - 9 * MIN, 'superpowers:brainstorming'),
+    line({ type: 'user', timestamp: iso(NOON - 5 * MIN), message: { content: '<command-name>/model</command-name> secret' } }), // typed, and no skill
+    says(NOON - 4 * MIN, use('x', 'Skill', { skill: 42 }), use('y', 'Bash', { command: 'echo "name":"Skill" secret' })),
+  ]
+  const { root, reader } = longDay(lines, [])
+  const file = name => path.join(root, '.claude', 'skills', name, 'SKILL.md')
+  const read = () => reader.snapshot({ folders: [root] }).skills
+  assert.deepEqual(read(), { count: 0, changed: undefined, loaded: { name: 'superpowers:brainstorming', at: NOON - 9 * MIN } })
+  while (reader.catchUp()) {}
+  assert.equal(read().loaded.name, 'superpowers:brainstorming') // an older one never takes its place
+  put(file('ship'), 'secret', NOON - 60 * MIN)
+  put(file('kit'), 'secret', NOON - 90 * MIN)
+  put(path.join(root, '.claude', 'skills', 'notes.md'), 'secret') // no skill
+  fs.mkdirSync(path.join(root, '.claude', 'skills', 'empty'))
+  const later = new OfficeReader({ home: reader.home, alive: () => true, now: () => NOON })
+  const s = later.snapshot({ folders: [root] })
+  assert.deepEqual([s.skills.count, s.skills.changed], [2, { name: 'ship', at: NOON - 60 * MIN }])
+  assert.doesNotMatch(JSON.stringify(s), /secret/) // names and times: never what is in a skill, or what it was asked to do
+})
+
+test('a skill loaded yesterday is not today\'s, and the folder is looked at every ten seconds, not at every look', () => {
+  const c = longDay([skill(MIDNIGHT - MIN, 'late')], [])
+  let now = NOON
+  const reader = new OfficeReader({ home: c.home, alive: () => true, now: () => now })
+  const read = () => reader.snapshot({ folders: [c.root] }).skills
+  assert.deepEqual(read(), { count: 0, changed: undefined, loaded: undefined })
+  put(path.join(c.root, '.claude', 'skills', 'new', 'SKILL.md'), 'x', NOON)
+  assert.equal(read().count, 0)
+  now += 10_000
+  assert.deepEqual(read(), { count: 1, changed: { name: 'new', at: NOON }, loaded: undefined })
+  // A window without any repository.
+  assert.equal(new OfficeReader({ home: temp(), alive: () => true, now: () => now }).snapshot({ folders: [] }).skills, undefined)
 })

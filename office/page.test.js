@@ -2,7 +2,7 @@
 'use strict'
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { act, asked, board, daylight, doing, doneWords, facing, factWords, finished, fitting, floorKey, inLine, inTheDark, layout, legAt, line, move, pile, route, saying, span, spotOf, wire } = require('../media/office.js')
+const { act, asked, board, daylight, doing, doneWords, facing, factWords, finished, fitting, floorKey, inLine, inTheDark, layout, legAt, line, move, pile, route, saying, shelf, skillWords, span, spotOf, wire } = require('../media/office.js')
 
 const status = require('../format.js')
 
@@ -39,10 +39,13 @@ for (const width of [300, 560, 760, 900, 1240, 2400]) {
   })
 }
 
-test('eight desks stand in two rows of four, as sketched', () => {
-  const plan = layout(model(), 900)
-  assert.equal(new Set(plan.desks.map(d => d.y)).size, 2)
-  assert.equal(new Set(plan.desks.map(d => d.x)).size, 4)
+test('eight desks stand in two rows, and HR\'s room fills up the second', () => {
+  for (const width of [900, 1240]) {
+    const rows = Map.groupBy(layout(model(), width).desks, d => d.y)
+    assert.deepEqual([...rows.values()].map(r => r.length), [5, 3], String(width))
+  }
+  // The sheet the owner chose from had eleven: seven and four.
+  assert.deepEqual([...Map.groupBy(layout(model({ desks: 11 }), 1240).desks, d => d.y).values()].map(r => r.length), [7, 4])
 })
 
 test('walking: from spot to spot, through the doors, never across a desk', () => {
@@ -96,6 +99,10 @@ test('the desk shows the kind of work, and only for someone at work at their des
   // Anything else is work at the computer, and no more is claimed.
   for (const tool of ['mcp__claude-in-chrome__navigate', 'SomethingNew', 'Agent', 'SendMessage', 'constructor']) assert.equal(at(tool), 'use', tool)
   assert.equal(at('Edit', { state: 'idle' }), undefined)
+  // In HR's room: salaries holds up the money, skills reads one, the head does neither.
+  const hr = (key, state) => act({ key, kind: 'hr', place: 'payroll', state })
+  assert.deepEqual(['hr-head', 'hr', 'hr-skills'].map(k => hr(k, 'working')), [undefined, 'pay', 'read'])
+  assert.deepEqual(['hr-head', 'hr', 'hr-skills'].map(k => hr(k, 'idle')), [undefined, undefined, undefined])
   assert.equal(at('Edit', { place: 'meeting' }), undefined)
   assert.equal(at(undefined, { reporting: true }), undefined) // on the phone with the CEO
 })
@@ -179,15 +186,21 @@ test('the first ones into the meeting room do not sit elbow to elbow', () => {
   for (const [p, q] of [[a, b], [b, c], [a, c]]) assert.ok(p.y !== q.y || Math.abs(p.x - q.x) >= 100, JSON.stringify([p, q]))
 })
 
-test('HR\'s small room stands in the corner, against two walls, and takes the place of one desk', () => {
-  for (const desks of [8, 9, 16, 17, 24, 31]) for (const width of [560, 860, 1000, 1240]) {
+test('HR\'s room stands in the corner, against two walls: the head, salaries and skills side by side, and no desk under it', () => {
+  for (const desks of [8, 9, 11, 15, 16, 17, 24, 31]) for (const width of [560, 640, 860, 1000, 1240]) {
     const plan = layout(model({ desks }), width)
-    const { rooms: { hr }, spots: { payroll: [seat] } } = plan
+    const { rooms: { hr }, spots: { payroll: seats } } = plan
+    assert.equal(seats.length, 3)
+    for (const [i, s] of seats.entries()) if (i) assert.ok(s.y === seats[0].y && s.x - seats[i - 1].x >= 100, `${width}: their desks are 96 wide: ${JSON.stringify(seats)}`)
     assert.equal(hr.x + hr.w, plan.width)
     assert.equal(hr.y + hr.h, plan.height)
-    assert.ok(hr.w <= 132 && hr.h < 200, JSON.stringify(hr))
-    assert.ok(seat.x - 48 > hr.x + 2 && seat.x + 48 < width - 6 && seat.y - 60 > hr.y && seat.y + 32 < plan.height - 17, `${width} ${JSON.stringify([seat, hr])}`)
-    for (const d of plan.desks) assert.ok(d.x + 48 <= hr.x || d.y + 62 <= hr.y, `${desks} at ${width}: a desk at ${d.x},${d.y} in HR's room ${JSON.stringify(hr)}`)
+    assert.ok(hr.w === 322 && hr.h < 200, JSON.stringify(hr))
+    for (const seat of seats) assert.ok(seat.x - 48 > hr.x + 2 && seat.x + 48 < width - 6 && seat.y - 60 > hr.y && seat.y + 32 < plan.height - 17, `${width} ${JSON.stringify([seat, hr])}`)
+    // Its door stands open 14 px into the office.
+    for (const d of plan.desks) assert.ok(d.x + Math.max(48, d.room / 2 - 4) <= hr.x - 14 || d.y + 62 <= hr.y - 5, `${desks} at ${width}: a desk at ${d.x},${d.y} in HR's room ${JSON.stringify(hr)}`)
+    // On its wall, right of its name: the shelf, and the number beside it.
+    const { shelf: b } = plan.wall
+    assert.ok(b.x > hr.x + 40 && b.x + b.w + 50 < width - 6 && b.y > hr.y && b.y + b.h <= hr.y + 21, JSON.stringify([b, hr]))
     // Above it the desks go on to the wall: no column is lost to it.
     const across = new Set(plan.desks.map(d => d.x)).size
     const rows = new Set(plan.desks.map(d => d.y)).size
@@ -199,12 +212,14 @@ test('HR\'s small room stands in the corner, against two walls, and takes the pl
 test('a call\'s line runs from phone to phone and crosses no face, no desk and no name', () => {
   for (const m of [model({ seats: { ceo: 1, cafe: 4, meeting: 12 } }), BIG, model({ manager: {} }), { ...BIG, manager: {} }]) for (const width of [560, 900, 1240]) {
     const plan = layout(m, width)
-    const hr = plan.spots.payroll[0]
-    const solid = [...plan.desks, hr].flatMap(s => [
+    const [, hr] = plan.spots.payroll // salaries: the one of the three who calls
+    const solid = [...plan.desks, ...plan.spots.payroll].flatMap(s => [
       { what: 'face', l: s.x - 12, r: s.x + 12, t: s.y - 56, b: s.y - 34 },
       { what: 'desk', l: s.x - 46, r: s.x + 46, t: s.y - 20, b: s.y + 30 },
-      ...(s === hr ? [] : [{ what: 'name', l: s.x - (s.room - 8) / 2, r: s.x + (s.room - 8) / 2, t: s.y + 32, b: s.y + 62 }]),
+      ...(s.place === 'payroll' ? [] : [{ what: 'name', l: s.x - (s.room - 8) / 2, r: s.x + (s.room - 8) / 2, t: s.y + 32, b: s.y + 62 }]),
     ])
+    const { shelf: b } = plan.wall
+    solid.push({ what: 'shelf', l: b.x, r: plan.width, t: b.y, b: b.y + b.h })
     solid.push({ what: 'sign', l: plan.rooms.hr.x + 14, r: plan.rooms.hr.x + 32, t: plan.rooms.hr.y + 4, b: plan.rooms.hr.y + 18 }, { what: 'sign', l: 14, r: 96, t: plan.rooms.work.y + 30, b: plan.rooms.work.y + 46 })
     for (const b of plan.spots.manager ? [standing(plan.spots.manager[0])] : []) solid.push({ what: 'manager', ...b }, { what: 'counter', ...counter(plan.spots.manager[0]) })
     const ends = [...plan.desks, hr, plan.spots.meeting[0], plan.spots.meeting[1]]
@@ -333,7 +348,7 @@ test('under the picture: what Claude said last and what it cost, and never that 
   const m = { facts: [], say: 'calm', limit: 60, calls: 0, tokens: 0 }
   const word = { text: 'All calm.', at: now - 4 * 60_000 }
   assert.match(asked(m, now).word, /^No word yet: Claude is asked when something new happens/)
-  assert.match(asked({ ...m, calls: 2, tokens: 3300 }, now).cost, /^Today: 2 of 60 questions to Claude \(Haiku\), 3,300 tokens\./)
+  assert.match(asked({ ...m, calls: 2, tokens: 3300 }, now).cost, /^Today: 2 of 60 questions to Claude \(Haiku\), 3,300 tokens\. It is told names, job titles, tools and times, not the work itself/)
   assert.equal(asked({ ...m, word }, now).word, 'Last word, 4 min ago: All calm.')
   assert.equal(asked({ ...m, word, why: 'Timed out.' }, now).word, 'Claude could not be asked. Timed out.')
   // A daily limit of 0 switches the questions off: one line says so, and none beside it says the opposite.
@@ -451,6 +466,21 @@ test('near a limit the board says when it resets, from the same level and in the
   // It has reset since, or nobody knows when it will: no time.
   assert.deepEqual(at(95, -1), ['0%', false])
   assert.deepEqual(at(95, undefined), ['95%', true])
+})
+
+test('the shelf in HR\'s room: a book for each skill the repository has, twelve at most, and the number beside it', () => {
+  assert.deepEqual([0, 1, 12, 34].map(count => shelf({ count })), [{ books: 0, text: 'no skills' }, { books: 1, text: '1 skill' }, { books: 12, text: '12 skills' }, { books: 12, text: '34 skills' }])
+  assert.deepEqual(shelf(undefined), { books: 0, text: '' }) // nothing read: nothing said
+})
+
+test('the skills in words: how many, the last one changed, the last one loaded today', () => {
+  const now = Date.parse('2026-12-28T12:00:00Z')
+  const changed = { name: 'ship', at: now - 50 * 3_600_000 }
+  const loaded = { name: 'superpowers:brainstorming', at: now - 4 * 60_000 }
+  assert.equal(skillWords({ count: 17, changed, loaded }, now), 'Skills: this repository has 17 of its own, the last one changed 2 days ago (ship). Last loaded by an open tab today: superpowers:brainstorming, 4 min ago.')
+  assert.equal(skillWords({ count: 1, changed }, now), 'Skills: this repository has 1 of its own, changed 2 days ago (ship). No open tab has loaded one today.')
+  assert.equal(skillWords({ count: 0 }, now), 'Skills: this repository has none of its own (.claude/skills). No open tab has loaded one today.')
+  assert.equal(skillWords(undefined, now), '')
 })
 
 test('the pile on a desk: a folder for each job finished today, five at most, then the number', () => {

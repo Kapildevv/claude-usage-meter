@@ -39,6 +39,7 @@
 .room.hr { fill: color-mix(in srgb, #3f8fa8 30%, var(--bg)); }
 .room.meeting { fill: color-mix(in srgb, #8a6fd1 26%, var(--bg)); }
 .sign { fill: var(--fg); font-weight: 600; font-size: 12px; }
+.sign.small { font-size: 10.5px; font-weight: 400; }
 .more { fill: var(--fg); font-size: 11px; }
 .plaster { fill: color-mix(in srgb, #8d96a5 34%, var(--bg)); }
 .cap { fill: color-mix(in srgb, #8d96a5 72%, var(--bg)); }
@@ -192,7 +193,7 @@
 .tag { right: 100%; margin-right: 6px; top: -2px; padding: 0 5px; height: 17px; line-height: 17px; border-radius: 4px; background: #1f3a68; color: #fff; font-size: 11px; white-space: nowrap; box-shadow: 0 1px 4px #0005; }
 .phone.numbered + .tag { margin-right: 12px; }
 .calling:not(.walking) .arm.l { transform: rotate(152deg); }
-.calling .handy, .desk.up .handset, .fig[data-place='desk']:not(.walking) .handy { display: none; }
+.calling .handy, .desk.up .handset, .fig:is([data-place='desk'], [data-place='payroll']):not(.walking) .handy { display: none; }
 [data-state='waiting'] .phone { display: none !important; }
 
 /* The office manager: a bubble with what needs attention, over whoever passes behind it. */
@@ -212,10 +213,14 @@
 .counter .label { position: absolute; left: 14px; right: 14px; top: 20px; border-radius: 2px; background: #2b3544; color: #fff; font-size: 11px; line-height: 15px; text-align: center; }
 .fig[data-kind='manager']:not(.walking) :is(.name, .clipboard) { display: none; }
 
-/* HR, and two seconds of joy for whoever has just been paid. */
+/* HR's three, each with a plate on the front of the desk, and two seconds of joy for whoever has just been paid. */
 .fig[data-place='payroll'] .name { display: none; }
-.fig[data-kind='hr'][data-state='working'] .cash { display: block; }
-.fig[data-kind='hr'][data-state='working'] .arm.r { transform: rotate(-140deg); }
+.desk.hrdesk .label {
+  display: block; position: absolute; left: 50%; top: 34px; transform: translateX(-50%); width: auto; min-height: 0; padding: 0 7px; border-radius: 2px;
+  background: #2b3544; color: #fff; font-size: 10.5px; line-height: 14px; font-weight: 400; text-shadow: none; white-space: nowrap;
+}
+.fig[data-act='pay'] .cash { display: block; }
+.fig[data-act='pay'] .arm.r { transform: rotate(-140deg); }
 .joy .calm { display: none; }
 .joy .glad { display: block; }
 .fig:not(.joy) .payday { display: none !important; }
@@ -308,8 +313,8 @@
 @keyframes flow { to { stroke-dashoffset: -8; } }
 @keyframes ring { from { rotate: -7deg; } to { rotate: 7deg; } }
 
-#limits, #done { margin: 8px 0 0; color: var(--muted); font-size: 0.86em; overflow-wrap: anywhere; }
-#done { margin-top: 2px; }
+#limits, #skills, #done { margin: 8px 0 0; color: var(--muted); font-size: 0.86em; overflow-wrap: anywhere; }
+#skills, #done { margin-top: 2px; }
 #jobs, #review, #manager { margin-top: 18px; max-width: 1240px; }
 #review p, #manager p { margin: 0 0 6px; overflow-wrap: anywhere; }
 #gaps, #facts { margin: 0 0 6px; padding-left: 18px; }

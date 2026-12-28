@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.14.0
+
+- **Office tab: three people in HR's room.** The head of HR, one for the salaries and one for skills, side by side. Salaries does what HR did. The head is at work while either
+  of the two is. None of them is an agent, and none is in any count.
+- **Office tab: a shelf for your skills.** A book for each skill in the repository's `.claude/skills`, twelve at most, and the number beside them. The one for skills is at work for
+  20 seconds when a skill is added or changed, or when an open tab loads one. The same stands in words below the picture. The skill files are never opened.
+- **The office manager answers one question of a CEO:** why a job is late. A Claude tab that leads a repository can ask the agent `office-manager` and leave the late agent
+  in peace. It says what the files show and gives no orders. The rules file changed: copy `docs/office-manager.md` to `~/.claude/agents/office-manager.md` again.
+- The manager's look at the office names the tool an agent has been inside since its last sign of life, so that name goes to Claude with its question too: the name alone, not what
+  the tool was given.
+- HR's room is wider than before, so some windows show one row of desks more.
+
 ## 0.13.0
 
 - **Office tab: a folder for each finished job, not for each agent.** An agent that is woken with more work gets another folder each time it finishes, and keeps

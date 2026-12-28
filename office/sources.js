@@ -1,9 +1,10 @@
 // What the Office tab reads. Read-only, all of it on this computer, and no process is started:
 //   ~/.claude/sessions/<pid>.json                       the open Claude Code tabs (robot/sources.js)
 //   <repository>/.claude/agents/**/*.md                 the header of each agent the repository defines
+//   <repository>/.claude/skills/*/SKILL.md              that it is there and when it last changed; it is never opened
 //   ~/.claude/projects/<slug>/<session>/subagents/**    each agent's record: its small .meta.json, and the
 //                                                       last 128 KB of its transcript while it is unfinished
-// No prompt, command, file name or message text is in a snapshot, and so none on the page (story() is for huddle.js): only names, the short job labels Claude
+// No prompt, command, file name or message text is in a snapshot, and so none on the page (story() is for huddle.js): only names (of agents, tools and skills), the short job labels Claude
 // Code keeps for its agents, tool names, times, and how many jobs each kind of agent finished today. The parent transcripts (over 100 MB at times) are not
 // read whole: 256 KB from the end for the title and how agents ended, once 256 KB from the start for the agent a tab runs as, and for the folders of the
 // tabs shown the rest of today, once, backwards to midnight in pieces after the picture is out (catchUp()).
@@ -24,9 +25,10 @@ const COMMANDS = new Set(['Bash', 'PowerShell'])
 const ODD = 15_000 // unreadable for this long: not half written, but a shape this file does not know
 const WOKEN = 5000 // written this long after its finished mark: a message woke it again
 const LOST = 30 * 60_000 // how long the manager is told of an agent that did not finish
+const MANAGER = 'office-manager' // the manager as an agent (docs/office-manager.md): a CEO asked it something. It is in no count and has its seat already
 const RECENT = 120_000 // how long an ended run stays among the runs: its report, the huddle after a set of jobs, its pay
 const ROSTER_TTL = 10_000
-const ROSTER_MAX = 400
+const ROSTER_MAX = 400 // agent files, and skill folders
 const BUDGET = 120 // ms one look may spend opening agent files: 279 of them took 3.4 s the first time
 const ROSTER_DEPTH = 3
 const KEEP_MESSAGES = 6
@@ -141,14 +143,15 @@ function parseRunTail(text, cut = false) {
 }
 
 /**
- * What part of a tab's transcript says about its agents, added to what is known: which it started, how each ended last, and
+ * What part of a tab's transcript says, added to what is known: the skill it loaded last, which agents it started, how each ended last, and
  * when each finished a job. Claude Code queues one notice for each end, at that moment; of 872 ends each was one finished job.
  * A tab that was at work is handed the notice later, some as a message of its own: that copy counts only where none was queued.
  */
-function parseTab(text, { ended, started, jobs }) {
+function parseTab(text, told) {
+  const { ended, started, jobs } = told
   const end = (id, v) => ended.get(id)?.at > v.at || ended.set(id, v)
   for (const line of text.split('\n')) {
-    if (!line.includes('<task-notification>') && !line.includes('"TaskStop"') && !line.includes('"agentId"')) continue
+    if (!line.includes('<task-notification>') && !line.includes('"TaskStop"') && !line.includes('"agentId"') && !line.includes('"name":"Skill"')) continue
     let rec
     try {
       rec = JSON.parse(line)
@@ -158,7 +161,11 @@ function parseTab(text, { ended, started, jobs }) {
     const content = rec.message?.content
     const at = Date.parse(rec.timestamp) || 0
     if (rec.type === 'assistant') {
-      for (const b of Array.isArray(content) ? content : []) if (b?.name === 'TaskStop' && typeof b.input?.task_id === 'string') end(b.input.task_id, { at, ok: false, halted: true })
+      for (const b of Array.isArray(content) ? content : []) {
+        if (b?.name === 'TaskStop' && typeof b.input?.task_id === 'string') end(b.input.task_id, { at, ok: false, halted: true })
+        // Its name alone: what it was asked to do stays in the record.
+        if (b?.type === 'tool_use' && b.name === 'Skill' && typeof b.input?.skill === 'string' && !(told.skill?.at > at)) told.skill = { name: short(b.input.skill, 80), at }
+      }
       continue
     }
     const queued = rec.type === 'queue-operation' && rec.operation === 'enqueue'
@@ -221,13 +228,14 @@ class OfficeReader {
     Object.assign(this, { home, alive, now, tick, budget })
     this.repos = new Map() // folder -> its repository's main folder
     this.rosters = new Map() // repository -> { at, agents }
+    this.shelves = new Map() // repository -> { at, own }: the skills it has
     this.files = new Map() // agent definition -> { stamp, agent }
     this.metas = new Map() // .meta.json -> { stamp, meta }
     this.tails = new Map() // run transcript -> { size, info }
     this.starts = new Map() // run transcript -> when it began
     this.transcripts = new Map() // session -> its transcript
     this.roles = new Map() // transcript -> the agent the tab was started as
-    this.told = new Map() // transcript -> { size, end, gaps, ended, started, jobs }: what the tab recorded about its agents
+    this.told = new Map() // transcript -> { size, end, gaps, ended, started, jobs, skill }: what the tab recorded
     this.shown = [] // the transcripts of the tabs in the last snapshot
     this.odd = new Map() // a file that cannot be read -> since when
     this.where = new Map() // run -> its transcript
@@ -237,6 +245,11 @@ class OfficeReader {
     const k = keyOf(dir)
     if (!this.repos.has(k)) this.repos.set(k, repoOf(dir))
     return this.repos.get(k)
+  }
+
+  /** The key under which `everyone` and `snapshot` list the repository a folder is in. */
+  key(dir) {
+    return keyOf(this.repo(dir))
   }
 
   roster(root) {
@@ -272,6 +285,22 @@ class OfficeReader {
     const out = [...agents.values()].sort((a, b) => b.lead - a.lead || a.name.localeCompare(b.name))
     this.rosters.set(root, { at: whole ? this.now() : -Infinity, agents: out })
     return out
+  }
+
+  /** How many skills a repository has of its own, and which of them changed last. A linked folder counts like any other. */
+  skills(root) {
+    const hit = this.shelves.get(root)
+    if (hit && this.now() - hit.at < ROSTER_TTL) return hit.own
+    const dir = path.join(root, '.claude', 'skills')
+    const own = { count: 0, changed: undefined }
+    for (const { name } of list(dir).slice(0, ROSTER_MAX)) {
+      const at = stat(path.join(dir, name, 'SKILL.md'))?.mtimeMs
+      if (at === undefined) continue
+      own.count++
+      if (!(own.changed?.at >= at)) own.changed = { name: short(name, 80), at }
+    }
+    this.shelves.set(root, { at: this.now(), own })
+    return own
   }
 
   /** A tab's transcript sits under the folder it was started in, which is not always the one it works in now. */
@@ -395,7 +424,7 @@ class OfficeReader {
         files.add(id)
         this.where.set(id, file)
         if (st?.size && !meta && now - st.mtimeMs < QUIET) odd.add(file)
-        if (!st?.size || !meta) continue
+        if (!st?.size || !meta || meta.type === MANAGER) continue
         const base = { finished: meta.finished, wroteAt: st.mtimeMs, markedAt: mt.mtimeMs, ownerStart: tab.startedAt, ended: told.ended.get(id) }
         try {
           // Only a run that could be at work is opened.
@@ -416,7 +445,7 @@ class OfficeReader {
               continue
             }
           }
-          const run = { id, type: meta.type, name: meta.name, label: meta.label, tab: tab.id, state, startedAt: this.startOf(file, st), wroteAt: st.mtimeMs, tool: info.tool, messages: info.messages, ...lost }
+          const run = { id, type: meta.type, name: meta.name, label: meta.label, tab: tab.id, state, startedAt: this.startOf(file, st), wroteAt: st.mtimeMs, tool: info.tool, inside: state === 'working' ? info.open : undefined, messages: info.messages, ...lost }
           if (state !== 'working') run.endedAt = st.mtimeMs
           out.push(run)
         } catch {
@@ -515,13 +544,17 @@ class OfficeReader {
     const lastJobs = Object.create(null)
     const doneToday = Object.create(null) // kind of agent -> jobs finished since midnight, in the open tabs of this repository
     const odd = new Set()
+    const midnight = new Date(this.now()).setHours(0, 0, 0, 0)
+    let loaded // the skill an open tab loaded last today: what lies further back is not read, so nothing is said of it
     this.shown = []
     for (const { s } of placed.filter(p => p.repo === repo)) {
       const file = this.transcript(s)
       this.shown.push(file)
       const tab = { id: s.id, title: tabFacts(file).title ?? s.name, role: this.role(file), status: s.status, waitingFor: s.waitingFor, startedAt: s.startedAt }
       tabs.push(tab)
-      this.runs(tab, path.join(file.slice(0, -'.jsonl'.length), 'subagents'), runs, old, lastJobs, this.tells(file), odd, doneToday)
+      const told = this.tells(file)
+      if (told.skill?.at >= midnight && !(loaded?.at >= told.skill.at)) loaded = told.skill
+      this.runs(tab, path.join(file.slice(0, -'.jsonl'.length), 'subagents'), runs, old, lastJobs, told, odd, doneToday)
     }
     for (const k of this.odd.keys()) if (!odd.has(k)) this.odd.delete(k)
     for (const k of odd) if (!this.odd.has(k)) this.odd.set(k, this.now())
@@ -534,6 +567,7 @@ class OfficeReader {
       past: this.past(old),
       lastJobs,
       doneToday,
+      skills: repo && { ...this.skills(repo.root), loaded },
       unreadable: [...this.odd.values()].filter(since => this.now() - since >= ODD).length,
       now: this.now(),
     }

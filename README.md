@@ -99,7 +99,7 @@ have open as an office, and keeps it live:
 | **CEO** | one CEO for all open Claude Code tabs of this repository, however many; a raised hand and an amber **!** while any of them waits for you, a green dot while any of them works. Hover it for the tabs |
 | **Cafeteria** | a few idle agents having a coffee; who goes changes every minute and is only for show |
 | **Meeting room** | a huddle: several agents given jobs at once, or handing back their reports at once, and the team looking back when a set of jobs is over. The CEO joins them. There is a chair for everyone |
-| **HR** | a small room in the corner. HR calls each agent after a finished job and pays it, which makes it happy for two seconds; only for show, and HR is in no count |
+| **HR** | three people in the corner, none of them an agent and none in any count. **Salaries** calls each agent after a finished job and pays it, which makes it happy for two seconds; only for show. **Skills** keeps the shelf on the wall. The **head of HR** is at work while either of the two is |
 | **Work stations** | the repository's own agents (`.claude/agents`), each at its own desk, working or idle, and helpers at work |
 | **Gate** | helpers that are not the repository's own agents come in and leave here |
 | **Corridor** | the office manager at a reception counter, who watches every repository with an open tab, not only this one, and is in no count |
@@ -125,6 +125,8 @@ have open as an office, and keeps it live:
   five, from the sixth on a number. Below the picture stands the sum, with the jobs of agents that have no desk of their own. An agent that is given more work after
   a job gets a folder for each time it finishes, and keeps them while it works again. In a long tab the number can grow for a few seconds after you open the
   Office tab, while today's earlier part of the record is read.
+- **The shelf in HR's room** has a book for each skill in the repository's `.claude/skills`, twelve at most, and the number beside them. **Skills** is at work for 20 seconds when
+  one of them is added or changed, or when an open tab loads a skill. An agent that loads one shows it at its own desk, as a book.
 - **Going for a coffee** nobody carries a name; the desk keeps it.
 - **Phones.** Everyone has one, so nobody leaves the desk for a talk between two. A cloud over a figure means it is talking.
   - On the phone with the CEO: **CEO** stands beside the agent.
@@ -133,6 +135,9 @@ have open as an office, and keeps it live:
 - **The manager's bubble** says what needs your attention, in every repository: a tab that waits for you, an agent that did not finish, one that
   has given no sign of life for 10 minutes. These are told at once and cost nothing. When something new happens, Claude is asked what matters
   most and whether two agents are on the same job. The same stands below the picture, with the last answer and what it cost. The manager gives no orders.
+- **Why is a job late?** The tab that leads a repository can ask the agent `office-manager` instead of interrupting the late one. It answers from the same files: when the job
+  started, the last sign of life, the tool the agent is inside, whether it did not finish. It says nothing about causes the files do not show, and it hands out no work. A lead agent whose
+  `tools` line lists the agents it may start has to name `office-manager` there. The page does not show that question: the manager is in no count.
 - **The last huddle.** A set of jobs is two or more jobs a tab gave out at the same time. (Jobs given one by one count as
   a set once nobody of that tab is at work.) When the last one ends, everyone who had one meets the CEO, and below the picture stands which jobs did not finish and what gaps Claude sees in the reports.
 - Hover a figure for its job, what it is doing and for how long. The same is in words below the picture.
@@ -145,7 +150,8 @@ have open as an office, and keeps it live:
   | The gaps after a set of jobs | about 6,000 | 20 a day | `claudeUsageMeter.officeHuddlesPerDay` |
   | The manager: what needs attention | about 2,000 | 60 a day | `claudeUsageMeter.officeManagerPerDay` |
 
-  Claude reads the jobs and the reports, or for the manager only names, job titles and times, not the work itself. So it can be wrong.
+  Claude reads the jobs and the reports, or for the manager only names, job titles, tool names and times, not the work itself. So it can be wrong.
+  A question about a late job is asked by your own tab, outside these limits. It starts an ordinary agent (Haiku), and the one that was measured read about 37,000 tokens.
 - The manager's rules are the text of the agent file `~/.claude/agents/office-manager.md`; without it Claude is not asked. A copy is in
   `docs/office-manager.md` of the source.
 
@@ -204,7 +210,8 @@ stacks. Change it with `claudeUsageMeter.notify.style`.
 - **The Office tab** reads the same list of sessions, the headers of the repository's agent files (`.claude/agents`), and each
   agent's small record beside its transcript, with the last 128 KB of the transcript while the agent is unfinished, and the last 256 KB of each open tab's transcript for how its agents ended. For the folders
   it reads the rest of today in the transcripts of the tabs shown, once, after the picture is out: backwards to midnight, 64 MB at most. It keeps
-  agent names, their short job labels, tool names and times, and counts how many jobs each agent finished today: no prompts, commands, file names or message text. For the question about
+  agent names, their short job labels, tool names and times, and counts how many jobs each agent finished today. It lists the repository's `.claude/skills` with the time each `SKILL.md` was changed, without opening it, and keeps the name of the last skill
+  an open tab loaded. No prompts, commands, file names or message text. For the question about
   a set of jobs it reads what each agent was asked and its last report.
 
 ## Privacy
@@ -215,7 +222,7 @@ It is never logged or stored by the extension, and never sent to the Plan tab.
 After a set of agent jobs is over, the Office tab sends parts of those jobs and of their reports (12,000 characters at most) to
 Claude, through the `claude` command and your own Claude Code sign-in: the same place they came from. The answers are kept for a
 week in `~/.claude/usage-meter/huddles/`. When something new happens in one of the repositories with an open tab, the office manager sends the names of
-those repositories, the titles of their tabs, and the names, job titles and times of their agents the same way; its answers are kept for a week in
+those repositories, the titles of their tabs, and the names and job titles of their agents, the tool each is in and the times the same way; its answers are kept for a week in
 `~/.claude/usage-meter/manager/`. Set `claudeUsageMeter.officeHuddlesPerDay` and `claudeUsageMeter.officeManagerPerDay` to `0` to send nothing.
 
 Everything else is read from files on your machine, and nothing is sent anywhere else.

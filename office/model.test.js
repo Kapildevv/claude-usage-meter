@@ -1,7 +1,7 @@
 'use strict'
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { BREAK, HUDDLE, MAX_STAFF, MEET, PAY, buildOffice } = require('./model.js')
+const { BREAK, HUDDLE, MAX_STAFF, MEET, NEWS, PAY, buildOffice } = require('./model.js')
 
 const NOW = 1_800_000_000_000
 const MIN = 60_000
@@ -189,12 +189,29 @@ test('records it cannot read are said out loud', () => {
   assert.match(office({ unreadable: 2 }).warn, /2 agents.*cannot be read.*may be wrong/)
 })
 
-test('HR: in every office, and not counted as an agent', () => {
+test('HR: a head, salaries and skills in every office, and none of them counted as an agent', () => {
   for (const m of [office({}), office({ tabs: [] }), office({ roster: [agent('qa')] })]) {
-    assert.deepEqual(m.figures.filter(f => f.kind === 'hr').map(f => [f.name, f.place, f.state]), [['HR', 'payroll', 'idle']])
+    assert.deepEqual(m.figures.filter(f => f.kind === 'hr').map(f => [f.name, f.place, f.state]), [['Head of HR', 'payroll', 'idle'], ['Salaries', 'payroll', 'idle'], ['Skills', 'payroll', 'idle']])
+    assert.deepEqual(m.figures.filter(f => f.kind === 'hr').map(f => f.seat), [0, 1, 2])
     assert.equal(m.counts.working, 0)
   }
   assert.equal(office({ roster: [agent('qa')] }).counts.idle, 1)
+})
+
+test('skills: at work for a moment after a skill of the repository changed or an open tab loaded one; the head whenever either of the two is', () => {
+  const states = over => ['hr-head', 'hr', 'hr-skills'].map(k => at(office(over), k).state)
+  const [now, before] = [{ name: 'ship', at: NOW - NEWS + 1 }, { name: 'ship', at: NOW - NEWS - 1 }]
+  assert.deepEqual(states({ skills: { count: 3, changed: before, loaded: before } }), ['idle', 'idle', 'idle'])
+  assert.deepEqual(states({ skills: { count: 3, changed: now } }), ['working', 'idle', 'working'])
+  assert.deepEqual(states({ skills: { count: 0, loaded: now } }), ['working', 'idle', 'working'])
+  // A file dated in the future is no news for ever.
+  assert.deepEqual(states({ skills: { count: 3, changed: { name: 'ship', at: NOW + 60 * MIN } } }), ['idle', 'idle', 'idle'])
+  const pays = { runs: [run('a2', 'general-purpose', { state: 'done', endedAt: NOW - MEET - 1 })] }
+  assert.deepEqual(states(pays), ['working', 'working', 'idle'])
+  // It is in no count, and what was read goes on to the page.
+  const m = office({ skills: { count: 3, changed: now } })
+  assert.deepEqual([m.counts.working, m.working, m.skills], [0, [], { count: 3, changed: now }])
+  assert.equal(office({}).skills, undefined) // as from an older reader
 })
 
 test('salary: after its report HR calls the agent, once per finished job, and only for a finished one', () => {

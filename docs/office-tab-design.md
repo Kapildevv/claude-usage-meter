@@ -20,7 +20,7 @@ owner on 26 Dec 2026: one short question to Claude after a set of jobs (0.9.0, "
 | Cafeteria | up to four idle agents at a time, one going and one coming back each minute; for show, no data behind it. Whoever goes walks to the machine, waits in line, has a cup made (2.6 s) and takes it to their place (owner, 26 Dec 2026). Nobody shows a name on the way there or back (0.13.0): names lay over each other for up to 2.2 s, and the desk keeps the name |
 | Corridor | the office manager at its right end, seated behind a reception counter, with a speech bubble; in no count |
 | Meeting room | huddles only. The biggest room, a chair for everyone (owner, 26 Dec 2026); it grows for helpers and never shrinks, or everything below would jump. A huddle is: two or more jobs of one tab given within 2 s of each other, two or more reports within 2 s, or the look back on a set of jobs. The CEO joins, unless the tab that gave the jobs waits for the user |
-| HR | a small room in the corner at the bottom right, against two walls, in the place of the last desk (owner, 26 Dec 2026: "no one has to walk out for salary"; "attach it to a wall, so that there is more space for other agents"). After its report, or after the look back, an agent is called by HR for 7 s, is paid and shows two seconds of joy, once per finished job; only those being paid are happy. HR has four on the line at once; the others wait at their desk; a failed or stopped one is not paid. For show: HR is no agent and in no count |
+| HR | a room in the corner at the bottom right, against two walls, in the place of the last desks (owner, 26 Dec 2026: "no one has to walk out for salary"; "attach it to a wall, so that there is more space for other agents"). Three people side by side since 0.14.0: the head of HR, salaries, skills. After its report, or after the look back, an agent is called by salaries for 7 s, is paid and shows two seconds of joy, once per finished job; only those being paid are happy. Four are on the line at once; the others wait at their desk; a failed or stopped one is not paid. For show: none of the three is an agent or in any count |
 | Work stations | the repository's own agents (`.claude/agents/**/*.md`) at their own desks, working or idle; helpers take the lowest free one |
 | Gate | helpers (not in `.claude/agents`) come in and leave here |
 
@@ -57,6 +57,15 @@ agent did not finish (its tab recorded a failure, or it vanished; not one that i
 silent for 10 minutes. Claude is asked when there is something new: one of these, or an agent at work beside another in the same repository. News is a matter
 of names, never of ages; what was so when the tab was opened is no news; it has to stand still for 5 s. The rules are the text of
 `~/.claude/agents/office-manager.md` (a test holds the copy in `docs/` to it), the material is `office/office-state.js`. One real call, 26 Dec 2026: 1,649 tokens, 3.7 s.
+
+**A CEO's question** (0.14.0; owner, 27 and 28 Dec 2026: a CEO asks the manager why a job is late, not the agent; "managers only answers delay"). The same agent file, one more section: `office-state.js here`
+gives the state of the one repository it is started in, and the answer is three sentences at most, only what the state shows. `runs()` gives an agent at work the tool that is still open
+(`inside`), so "14 min without a sign, inside Bash" can be said; without it the manager could only shrug. `runs()` leaves its own records out, for the page and for the manager: it sits at its counter already, and is in no count. The page is not part of this: the CEO's tab starts the agent
+itself. Checked on 28 Dec 2026 with a planted state, five questions, twice each: right 10 times of 10 (silent, failed, long but alive, not there, and "stop it, who takes over?", which it declined).
+What needs attention, on three planted problems: all three named in 9 of 10 answers with the new text, in 9 of 9 with the old one, which is too few to tell them apart; and in 5 of 5 with the new text and
+the state 0.10.0 sends, which names no tool. As a real agent one question read 37,000 tokens, $0.005
+at list price, and took 47 s from start to end.
+It says that a job is late and where it stands. It does not know why: the reason is in the agent's own work, which it does not read.
 
 **Instant** (`office/watch.js`). A change in `~/.claude/sessions` or `projects` starts a look after 40 ms, at most four a second, and always one after the last change.
 Measured on 5 open tabs: 13 to 27 ms for a look, 14 ms for the manager's at everyone. The look every 2 s stays for what a watcher misses.
@@ -99,6 +108,13 @@ A long tab's day does not fit into the 256 KB read from its end. `tells()` notes
 is more it looks again after 150 ms, and the number grows meanwhile. Checked against a full read of all 127 tab records of 14 days, each on its last day: the same in all 127. Median 1.3 MB and one look, 95% under 36 MB and
 14 looks, the most 89 MB and 25 looks (a long line is read in part twice); the slowest look took 131 ms. That was while the
 laptop held its clock down; at full speed the longest day took 5 looks and under a second.
+
+**HR's three and the shelf** (0.14.0; owner, 27 and 28 Dec 2026: one head of HR, one for salaries, one for skills, "side by side"). The room is 322 px wide. `layout()` tries every number of columns and takes the
+fewest rows and then the widest places, with the room's places at the end of the last row counted in. Of 595 cases (8 to 24 desks, 560 to 1240 px) 164 need one row more than with the small room, none fewer.
+Skills shows what files prove and nothing else: `skills()` in `office/sources.js` counts `.claude/skills/*/SKILL.md` and takes the newest change (every 10 s, never opened), and `parseTab()` keeps the name and
+the time of the last `Skill` call of each open tab, never what was handed to it. Either within 20 s (`NEWS` in `office/model.js`) is work. Agents loaded 70 skills in 14 days against 203 by tabs: those
+show at the agent's desk. A skill typed as a slash command is not seen: the record does not tell it from `/model` and the like. The shelf is filled in with the words, like the board, so a new skill
+does not redraw the floor. The head is green while either of the two is, and has nothing of its own to show.
 
 **Glass walls** (0.12.0; owner: "glass walls for the three rooms"). Towards the corridor the CEO's room, the cafeteria and the meeting room have glass in a light frame, as HR's room has. Each
 room's floor goes on under its wall, so the glass is seen through; the scene `work` asks at every pane whether the room's own floor lies under it and no plaster. The upper wall, with the

@@ -14,12 +14,13 @@
   const CORRIDOR = 74
   const DESK_ROW = 158 // a name in two lines, under it the lines of the calls and the cloud of whoever sits in the next row
   const LEFT = 56 // the way up from the gate, left of the desks
-  const HR = 132 // HR's room, in the corner at the bottom right; narrower where the desks are close together
+  const HR = 322 // HR's room, in the corner at the bottom right: three desks side by side
   const HR_WALL = 24
   const GATE_X = 36
   const COUNTER = 104 // from the cafeteria's right wall to the left end of its counter, where the machine stands
   const MANAGER = 56 // what the corridor gains in height for the manager's counter and the speech bubble
   const BUBBLE = 72 // three lines and the time
+  const SHELF = 12 // books on the shelf in HR's room; from the next skill on only the number tells
   const BOARD = 132 // the board with the limits on the meeting room's wall: two bars with their numbers
 
   /**
@@ -70,29 +71,34 @@
       r.door.y = high
     }
 
-    // The desks have the whole width. HR's room takes the last place of the last row.
+    // The desks have the whole width. HR's room takes the last places of the last row, as many as it needs with its open door. Of the ways
+    // to set them the one with the fewest rows, and of those the one with the most room for each desk.
     const area = width - LEFT - 16
-    const cols = Math.min(Math.floor(area / 108), Math.max(5, Math.ceil((model.desks + 1) / 2)))
-    const across = model.desks <= 2 * (cols - 1) ? cols - 1 : cols // two even rows where they fit, as in the owner's sketch
-    const rows = Math.max(2, across < cols ? 2 : Math.ceil((model.desks + 1) / cols))
-    const cell = Math.min(200, area / cols)
+    const most = Math.floor(area / 108)
+    const ways = Array.from({ length: most }, (_, i) => i + 1).filter(n => n >= Math.min(5, most)).map(n => {
+      const wide = Math.min(200, area / n)
+      const taken = Math.ceil((HR - 4 - (area - wide * n) / 2) / wide)
+      return { cols: n, cell: wide, taken, rows: Math.max(2, Math.ceil((model.desks + taken) / n)) }
+    })
+    const { cols, cell, taken, rows } = ways.reduce((best, way) => (way.rows < best.rows ? way : best))
     const from = LEFT + (area - cell * cols) / 2
     const corridor = high + CORRIDOR + (model.manager ? MANAGER : 0)
     const desks = Array.from({ length: model.desks }, (_, i) => ({
       place: 'desk',
-      x: Math.round(from + cell * ((i % across) + 0.5)),
-      y: corridor + 72 + Math.floor(i / across) * DESK_ROW,
-      aisle: Math.round(from + cell * (i % across)),
+      x: Math.round(from + cell * ((i % cols) + 0.5)),
+      y: corridor + 72 + Math.floor(i / cols) * DESK_ROW,
+      aisle: Math.round(from + cell * (i % cols)),
       room: cell,
     }))
     const last = corridor + 72 + (rows - 1) * DESK_ROW
     const bottom = last + 88
     const height = bottom + 24
-    const aisle = Math.round(from + cell * (cols - 1))
-    const hrX = Math.max(width - HR, aisle + 12)
+    const aisle = Math.round(from + cell * (cols - taken)) // the gap beside its door
+    const hrX = width - HR
     rooms.work = { x: 0, y: high, w: width, h: height - high }
     rooms.hr = { x: hrX, y: last - 76, w: width - hrX, h: height - last + 76 }
-    spots.payroll = [{ place: 'payroll', x: Math.round((hrX + 3 + width - 6) / 2), y: last + 24, row: last, aisle, room: 104 }]
+    // The head, salaries, skills.
+    spots.payroll = [54, 156, 259].map(dx => ({ place: 'payroll', x: hrX + 3 + dx, y: last + 24, row: last, aisle, room: 104 }))
     // The manager sits behind a counter at the end of the corridor, under the wall. The bubble is as big as its words (fitting): `clear` wide it leaves
     // the meeting room's doorway free, and at most it reaches back as far as that room's lines.
     if (model.manager) {
@@ -109,7 +115,9 @@
     const count = clamp(Math.floor((free + 12) / 72), 0, 5)
     const step = count > 1 ? Math.min(74, (free - 60) / (count - 1)) : 0
     const inCafe = Array.from({ length: clamp(Math.floor((rooms.cafe.w - 250) / 74), 0, 3) }, (_, i) => rooms.cafe.x + 112 + i * 74)
-    const wall = { board, windows: [...inCafe, ...Array.from({ length: count }, (_, i) => Math.round(first + i * step))] }
+    // On the wall of HR's room, clear of the line that goes up from the phone of salaries. Room for twelve books, and beside it for the number.
+    const shelf = { x: width - 152, y: rooms.hr.y + 2, w: SHELF * 6.4 + 6, h: 18 }
+    const wall = { board, shelf, windows: [...inCafe, ...Array.from({ length: count }, (_, i) => Math.round(first + i * step))] }
     return { width, height, rooms, spots, desks, table, machine, wall, corridor, bottom, gate: { place: 'gate', x: GATE_X, y: bottom }, outside: { place: 'gate', x: GATE_X, y: height + 70 } }
   }
 
@@ -217,8 +225,12 @@
     if (!tool) return 'Thinking'
     return DOING.get(tool)?.[0] ?? `Using ${/^mcp__(.+?)__/.exec(tool)?.[1] ?? tool}`
   }
-  /** What someone is seen doing at their desk: run, edit, read, find, think, or use for any other tool. Nothing for whoever is not at work there. */
-  function act({ place, state, tool, reporting }) {
+  /**
+   * What someone is seen doing at their desk: run, edit, read, find, think, or use for any other tool. Nothing for whoever is not at work there.
+   * In HR's room salaries pays and skills reads one; the head only wears a green dot.
+   */
+  function act({ key, place, state, tool, reporting }) {
+    if (place === 'payroll' && state === 'working') return { hr: 'pay', 'hr-skills': 'read' }[key]
     if (place !== 'desk' || state !== 'working' || reporting) return undefined
     return tool ? (DOING.get(tool)?.[1] ?? 'use') : 'think'
   }
@@ -307,6 +319,19 @@
     return { bars: rows.map(r => r.bar), words: `Your limits${read}: ${rows.map(r => r.words).join(' ')}` }
   }
 
+  /** The shelf in HR's room: a book for each skill the repository has of its own, twelve at most, and the number beside it. */
+  function shelf(skills) {
+    if (!skills) return { books: 0, text: '' }
+    return { books: Math.min(SHELF, skills.count), text: `${skills.count || 'no'} ${skills.count === 1 ? 'skill' : 'skills'}` }
+  }
+  /** The same in words, with what the skills person goes by: the last one that changed, and the last one an open tab loaded today. */
+  function skillWords(skills, now) {
+    if (!skills) return ''
+    const { count, changed, loaded } = skills
+    const own = count ? `${count} of its own${changed ? `, ${count > 1 ? 'the last one ' : ''}changed ${span(now - changed.at)} ago (${changed.name})` : ''}` : 'none of its own (.claude/skills)'
+    return `Skills: this repository has ${own}. ${loaded ? `Last loaded by an open tab today: ${loaded.name}, ${span(now - loaded.at)} ago.` : 'No open tab has loaded one today.'}`
+  }
+
   /** The pile on a desk: a folder for each job its agent finished today, five at most; from the sixth on a number says how many. */
   function pile(n) {
     const jobs = Math.max(0, Math.floor(n) || 0)
@@ -328,11 +353,11 @@
     if (!m.limit) return { word: last, cost: 'Claude is not asked: switched off in the settings. The manager tells what is known without it.' }
     return {
       word: m.why ? `Claude could not be asked. ${m.why}` : last || 'No word yet: Claude is asked when something new happens while this tab is open.',
-      cost: `Today: ${m.calls} of ${m.limit} questions to Claude (Haiku), ${m.tokens.toLocaleString('en-US')} tokens. It is told names, job titles and times, not the work itself, so it can be wrong.`,
+      cost: `Today: ${m.calls} of ${m.limit} questions to Claude (Haiku), ${m.tokens.toLocaleString('en-US')} tokens. It is told names, job titles, tools and times, not the work itself, so it can be wrong.`,
     }
   }
 
-  if (typeof module !== 'undefined') module.exports = { act, asked, board, daylight, doing, doneWords, facing, factWords, finished, fitting, floorKey, inLine, inTheDark, layout, legAt, line, move, pile, route, saying, span, spotOf, wire }
+  if (typeof module !== 'undefined') module.exports = { act, asked, board, daylight, doing, doneWords, facing, factWords, finished, fitting, floorKey, inLine, inTheDark, layout, legAt, line, move, pile, route, saying, shelf, skillWords, span, spotOf, wire }
   if (typeof document === 'undefined') return
 
   // ---- drawing -----------------------------------------------------------
@@ -455,7 +480,7 @@
       svg('ellipse', { cx: 24, cy: 58.5, rx: 18, ry: 5, fill: 'url(#o-drop)' }),
       leg('l', 16),
       leg('r', 24.8),
-      arm('r', 34.2, f.kind === 'hr' ? svg('g', { class: 'cash' }, ...note(30, 42)) : f.kind === 'manager' ? svg('g', { class: 'clipboard' },
+      arm('r', 34.2, f.key === 'hr' ? svg('g', { class: 'cash' }, ...note(30, 42)) : f.kind === 'manager' ? svg('g', { class: 'clipboard' },
         svg('rect', { x: 29.5, y: 38, width: 12.5, height: 16, rx: 1.2, fill: '#8a5a33' }), svg('rect', { x: 30.8, y: 40, width: 9.9, height: 12.8, fill: '#f6f7f9' }), svg('rect', { x: 33.3, y: 36.9, width: 5, height: 2.4, rx: 0.8, fill: '#c3c8cf' }),
         svg('path', { d: 'M32.4 43h6.6m-6.6 2.6h6.6m-6.6 2.6h4.4', stroke: '#8b97a8', 'stroke-width': 0.9 })) : svg('g', { class: 'handy' }, svg('rect', { x: 34.6, y: 41, width: 6, height: 9.5, rx: 1.3, fill: '#12161d' }), svg('rect', { x: 35.5, y: 42.2, width: 4.2, height: 6.6, rx: 0.5, fill: '#7fb4e6' }))),
       arm('l', 7),
@@ -477,7 +502,7 @@
       svg('g', { class: 'glad' },
         svg('path', { d: 'M17.8 15.6q2.3-3.4 4.6 0M25.6 15.6q2.3-3.4 4.6 0', fill: 'none', stroke: '#1c1c1c', 'stroke-width': 1.4, 'stroke-linecap': 'round' }),
         svg('path', { d: 'M20 18h8q-.6 4.8-4 4.8t-4-4.8z', fill: '#7a2430' }), svg('path', { d: 'M20.8 18h6.4l-.4 1.4h-5.6z', fill: W })),
-      f.kind === 'hr' ? svg('path', { d: 'M16.8 15.2a3.3 3.3 0 1 0 6.6 0a3.3 3.3 0 1 0-6.6 0M24.6 15.2a3.3 3.3 0 1 0 6.6 0a3.3 3.3 0 1 0-6.6 0M23.4 15h1.2', fill: 'none', stroke: '#2f3640', 'stroke-width': 1 }) : undefined,
+      f.key === 'hr-head' ? svg('path', { d: 'M16.8 15.2a3.3 3.3 0 1 0 6.6 0a3.3 3.3 0 1 0-6.6 0M24.6 15.2a3.3 3.3 0 1 0 6.6 0a3.3 3.3 0 1 0-6.6 0M23.4 15h1.2', fill: 'none', stroke: '#2f3640', 'stroke-width': 1 }) : undefined,
       ...held(h, shirt, skin),
       // In the cafeteria this arm takes the place of the left one: shoulder, elbow and hand, each turning in the one before.
       svg('g', { class: 'drink' }, svg('g', { class: 'upper' },
@@ -511,6 +536,10 @@
     ]
   }
 
+  const SPINES = ['#b5563f', '#d8a743', '#4f7cc4', '#5f8f6a', '#7a68c9', '#c9c3b4', '#3d5a99', '#a86ba0', '#8a7360', '#4f9aa8', '#c4775a', '#6f7f95']
+  /** So many books side by side, the tallest `high`. */
+  const books = (n, x, y, high) => Array.from({ length: n }, (_, i) => lit('o-side', 'rect', { x: x + i * 6.4, y: y + (i * 5) % 4, width: 5, height: high - (i * 5) % 4 }, { fill: SPINES[i % SPINES.length] })).flat()
+
   let pools = new Map() // where light can be on in the evening: a chair or a room -> its pool on the floor
 
   function furniture(plan, model) {
@@ -538,9 +567,7 @@
     text('sign', meeting.x + 14, 20, 'Meeting room')
     if (ceo.w >= 170) {
       const x = ceo.x + ceo.w - 84
-      const books = ['#b5563f', '#d8a743', '#4f7cc4', '#5f8f6a', '#7a68c9', '#c9c3b4', '#3d5a99', '#a86ba0', '#8a7360']
-      put(lit('o-wall', 'rect', { x, y: 5, width: 72, height: 21, rx: 1 }, { class: 'wood' }), svg('rect', { x: x + 2.5, y: 7, width: 67, height: 16.5, fill: K, 'fill-opacity': 0.42 }))
-      books.forEach((fill, i) => put(lit('o-side', 'rect', { x: x + 5 + i * 6.4, y: 9.5 + (i * 5) % 4, width: 5, height: 14 - (i * 5) % 4 }, { fill })))
+      put(lit('o-wall', 'rect', { x, y: 5, width: 72, height: 21, rx: 1 }, { class: 'wood' }), svg('rect', { x: x + 2.5, y: 7, width: 67, height: 16.5, fill: K, 'fill-opacity': 0.42 }), books(9, x + 5, 9.5, 14))
     }
     const { windows } = plan.wall
     windows.forEach((x, i) => {
@@ -606,12 +633,14 @@
 
     for (const s of plan.spots.meeting) if (s.side === 'near') put(svg('g', { class: 'seat' }, svg('ellipse', { cx: s.x, cy: s.y + 1, rx: 20, ry: 5.5, fill: 'url(#o-drop)' }), svg('path', { class: 'pole', d: `M${s.x} ${s.y - 8}v10M${s.x - 9} ${s.y + 3}h18` }), ...backrest(s.x, s.y - 32)))
 
-    // HR's own small room in the corner: a back wall with its sign, a safe, and glass towards the desks with a door in it.
+    // HR's own room in the corner: a back wall with its sign and the shelf for the skills, and glass towards the desks with a door in it. The shelf is
+    // drawn empty, and skillShelf() fills it, because the floor is drawn again only when it changes shape.
     const door = height - 74
-    put(lit('o-wall', 'rect', { x: hr.x, y: hr.y, width: hr.w, height: HR_WALL }, { class: 'plaster' }), svg('rect', { class: 'cap', x: hr.x, y: hr.y - 4, width: hr.w, height: 5 }), svg('rect', { class: 'skirting', x: hr.x, y: hr.y + HR_WALL - 3, width: hr.w, height: 3 }), svg('rect', { x: hr.x, y: hr.y + HR_WALL, width: hr.w, height: 9, fill: 'url(#o-cast)' }),
-      svg('rect', { class: 'frame', x: hr.x + hr.w - 62, y: hr.y + 4, width: 48, height: 14, rx: 1 }), svg('path', { d: `M${hr.x + hr.w - 57} ${hr.y + 9}h16m-16 4h11M${hr.x + hr.w - 35} ${hr.y + 14}l5-5 4 3 6-6`, stroke: '#3f8fa8', 'stroke-width': 1.4, fill: 'none' }))
+    put(lit('o-wall', 'rect', { x: hr.x, y: hr.y, width: hr.w, height: HR_WALL }, { class: 'plaster' }), svg('rect', { class: 'cap', x: hr.x, y: hr.y - 4, width: hr.w, height: 5 }), svg('rect', { class: 'skirting', x: hr.x, y: hr.y + HR_WALL - 3, width: hr.w, height: 3 }), svg('rect', { x: hr.x, y: hr.y + HR_WALL, width: hr.w, height: 9, fill: 'url(#o-cast)' }))
     text('sign', hr.x + 12, hr.y + 16, 'HR')
-    put(lit('o-side', 'rect', { x: width - 32, y: hr.y + 32, width: 23, height: 25, rx: 2.5 }, { class: 'steel' }), svg('circle', { cx: width - 20.5, cy: hr.y + 44.5, r: 5, fill: '#59636f', stroke: '#d5dbe3', 'stroke-width': 1.2 }), svg('path', { d: `M${width - 20.5} ${hr.y + 41}v7m-3.5-3.5h7`, stroke: '#d5dbe3', 'stroke-width': 1.2 }))
+    const { shelf: b } = plan.wall
+    put(svg('g', { class: 'shelf' }, svg('title', {}), ...lit('o-wall', 'rect', { x: b.x, y: b.y, width: b.w, height: b.h, rx: 1 }, { class: 'wood' }), svg('rect', { x: b.x + 2, y: b.y + 2, width: b.w - 4, height: b.h - 4, fill: K, 'fill-opacity': 0.42 }), svg('g', { class: 'books' })))
+    text('sign small skills-n', width - 14, hr.y + 15, '', 'end')
     put(svg('rect', { x: hr.x - 2, y: hr.y, width: 5, height: door - hr.y, fill: 'url(#o-glass)', 'fill-opacity': 0.7 }))
     for (const y of [hr.y - 5, door - 4]) put(lit('o-side', 'rect', { x: hr.x - 4, y, width: 9, height: 7, rx: 1 }, { class: 'wood' }))
     put(svg('path', { d: `M${hr.x} ${door + 3}l-13 9v42l13-9z`, fill: 'url(#o-glass)', 'fill-opacity': 0.75 }), svg('path', { class: 'doorframe', d: `M${hr.x} ${door + 3}l-13 9v42l13-9z` }))
@@ -655,7 +684,7 @@
     pools = new Map([
       ...plan.desks.map((s, i) => [`desk:${i}`, s.x, s.y + 4, Math.min(84, s.room * 0.62), 62]),
       ['ceo:0', plan.spots.ceo[0].x, plan.spots.ceo[0].y + 4, ceo.w * 0.5, 70],
-      ['payroll:0', plan.spots.payroll[0].x, plan.spots.payroll[0].y, hr.w * 0.5, 58],
+      ...plan.spots.payroll.map((s, i) => [`payroll:${i}`, s.x, s.y, 62, 52]),
       ['cafe', cafe.x + cafe.w / 2, cafe.h * 0.52, cafe.w * 0.5, cafe.h * 0.44],
       ['meeting', t.x + t.w / 2, t.y + t.h / 2, t.w * 0.56, t.h * 1.15],
     ].map(([key, ...at]) => [key, pool(key, ...at)]))
@@ -711,6 +740,14 @@
 
   const handset = () => svg('g', { class: 'handset' }, svg('path', { d: 'M67.5 29.6l1.4-6.2h5l.6 6.2z', fill: '#12161d' }), svg('path', { d: 'M68.7 28.6l1-4.3h3.4l.4 4.3z', fill: '#7fb4e6' }))
   const cashbox = () => [...note(9, 21), ...note(11, 18), coin('', 30, 26, 2.6), coin('', 34, 27, 2.6)]
+  // HR's three desks, each with its plate on the front.
+  const HR_DESKS = [['Head of HR', THINGS[3]], ['Salaries', cashbox], ['Skills', () => []]]
+  function hrDesk(spot, i) {
+    const [plate, things] = HR_DESKS[i]
+    const node = desk(spot, 'boss hrdesk', things)
+    node.querySelector('.label').textContent = plate
+    return node
+  }
   /** One desk, as its own layer: whoever sits behind it is covered by it, whoever passes in front is not. */
   function desk(spot, cls, things) {
     const node = el('div', { class: `desk ${cls}` },
@@ -726,7 +763,7 @@
         ...lit('o-metal', 'path', { d: 'M43.6 17h8.8l.8 8.6h-10.4z' }, { class: 'silver foot' }),
         ...lit('o-metal', 'rect', { x: 29.5, y: 0, width: 37, height: 22, rx: 2.4 }, { class: 'silver' }),
         svg('rect', { class: 'rim', x: 29.8, y: 0.3, width: 36.4, height: 21.4, rx: 2.2 }),
-        ...(things === cashbox ? [] : [laptop()]), // HR's money lies there
+        ...(things === cashbox ? [] : [laptop()]), // the money lies there
         svg('g', { class: 'thing' }, ...things()),
         svg('g', { class: 'pile' }),
         handset()),
@@ -878,7 +915,9 @@
   }
 
   function tip(f, now) {
-    if (f.kind === 'hr') return 'HR: calls every agent after a finished job and pays it. For show: not one of the agents.'
+    if (f.key === 'hr') return 'Salaries: calls every agent after a finished job and pays it. For show: not one of the agents.'
+    if (f.key === 'hr-skills') return `${skillWords(model.skills, now) || 'Skills'}\nReads what the files say and changes nothing. Not one of the agents.`
+    if (f.kind === 'hr') return 'Head of HR: at work while salaries or skills is. For show: not one of the agents.'
     if (f.kind === 'manager') return `Office manager: watches the tabs and agents of every repository and tells you what needs attention. Gives no orders, and is in no count.\n${saying(model.manager, now).text}`
     if (f.paid) return `${f.name}, called by HR and paid for: ${f.task}`
     if (f.back) return `${f.name}, looking back with the team on the jobs that are over\n${f.task ?? ''}`.trim()
@@ -961,7 +1000,7 @@
       stage.prepend(furniture(plan, model))
       for (const d of stage.querySelectorAll('.desk, .counter')) d.remove()
       deskNodes = plan.desks.map((s, i) => stage.appendChild(desk(s, '', THINGS[(hash(model.plates[i] || `${s.x}:${s.y}`) >>> 3) % THINGS.length])))
-      seats = new Map([...plan.spots.ceo.map((s, i) => [`ceo:${i}`, desk(s, 'boss', THINGS[3])]), ['payroll:0', desk(plan.spots.payroll[0], 'boss', cashbox)]])
+      seats = new Map([...plan.spots.ceo.map((s, i) => [`ceo:${i}`, desk(s, 'boss', THINGS[3])]), ...plan.spots.payroll.map((s, i) => [`payroll:${i}`, hrDesk(s, i)])])
       stage.append(...seats.values(), ...(plan.spots.manager ?? []).map(counter))
     }
 
@@ -1052,6 +1091,22 @@
     }
   }
 
+  /** The skills of the repository: on the shelf in HR's room, in its tooltip and in words below the picture. */
+  function skillShelf() {
+    const words = skillWords(model.skills, Date.now())
+    $('skills').textContent = words
+    $('skills').hidden = !words
+    const g = document.querySelector('.floor .shelf')
+    if (!g) return
+    g.querySelector('title').textContent = words
+    const { books: n, text } = shelf(model.skills)
+    document.querySelector('.floor .skills-n').textContent = text
+    if (g.dataset.books === String(n)) return
+    g.dataset.books = n
+    const { x, y } = plan.wall.shelf
+    g.querySelector('.books').replaceChildren(...books(n, x + 3.4, y + 3.5, 12.5))
+  }
+
   /** The manager: the bubble in the picture, and below it all it knows, its last word and what that cost. */
   function boss() {
     const m = model.manager
@@ -1106,6 +1161,7 @@
     $('stage').setAttribute('aria-label', `Office of ${repo?.label ?? 'no repository'}: ${counts.working} agents working, ${counts.idle} idle, ${counts.waiting} tabs waiting for you. The table below lists who is at work.`)
     boss()
     limitsBoard()
+    skillShelf()
     $('done').textContent = doneWords(model)
     $('done').hidden = !$('done').textContent
     review()

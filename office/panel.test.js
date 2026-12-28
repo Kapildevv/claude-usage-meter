@@ -110,6 +110,7 @@ test('the Office tab: opens, draws, and obeys only two words from its page', () 
     assert.equal(seen.posted[0].model.figures[0].key, 'ceo')
     assert.deepEqual(seen.posted[0].model.limits, reading) // for the wall board: what the status bar read, and nothing read for it here
     assert.match(page, /<p id="limits"><\/p>/)
+    assert.match(page, /<p id="skills" hidden><\/p>/)
 
     panel.say({ type: 'repo', key: 'other' }) // on the list it was sent
     assert.equal(reads[1].pick, 'other')

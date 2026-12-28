@@ -2,7 +2,7 @@
 // orders. Who waits, who is silent and who did not finish is known without Claude and shown at once. For the rest (two agents
 // on one job, what matters most) Claude is asked when something new has happened. What keeps that small:
 //   - at most one call in GAP and a number a day the user sets, over all windows, only while the tab is visible
-//   - a small model, and names, job titles and times only: about 2,000 tokens a call
+//   - a small model, and names, job titles, the name of a tool and times only: about 2,000 tokens a call
 // The call has no tools, so nothing in a title can make it act; its answer is shown as plain text.
 'use strict'
 const fs = require('fs')

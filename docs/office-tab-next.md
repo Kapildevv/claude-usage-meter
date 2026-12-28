@@ -2,7 +2,8 @@
 
 Read first: `docs/office-tab-design.md`, `office/sources.js`, `office/model.js`, `media/office.js`, `media/office.css`.
 0.10.0 is committed and pushed (public: github.com/Kapildevv/claude-usage-meter). 0.11.0 and 0.12.0 are committed on `main` since 27 Dec 2026, each as its own commit, with the
-owner's word; they are not pushed and not installed. A push needs the owner's word again: the repository is public.
+owner's word. 0.13.0 and 0.14.0 followed on 28 Dec 2026 in the same way. None of the four is pushed. 0.14.0 is installed in both of the owner's editors since that day.
+A push needs the owner's word again: the repository is public.
 
 ## Measured on this computer, 26 Dec 2026
 - Commands of agents, all 1,088 records, 40,126 calls: 310 took over 5 min, 77 over 10, 37 over 12, 9 over 20, none over 30
@@ -126,7 +127,7 @@ In this order, each with its test first, and a picture shown to the owner before
 - Seen on 27 Dec 2026, before it was looked into: `coffee` at HOUR=22 was not stable. Alone with `SLOW=6` it failed once and passed once ("walks up with the face to us" for three people, and
   "only 3 pictures of someone walking up"), with other programs holding the computer at 82 to 99%; by day it passed. Side by side it failed 2 of 6 night runs.
 
-**0.13.0, step 1, done on 27 Dec 2026 (not committed): why `coffee` failed at night. It was the check, not the walk; the walk is untouched. Only `coffee` was run for it: the page did not
+**0.13.0, step 1, done on 27 Dec 2026: why `coffee` failed at night. It was the check, not the walk; the walk is untouched. Only `coffee` was run for it: the page did not
 change. The round of all seven scenes by day and at HOUR=22 is due with step 2.**
 - The check read each picture before the page had turned anyone in it (its callback is older than the page's, so it runs first): where a figure is now, with the side it showed one picture
   earlier. Every corner into a way up therefore cost one picture. A guard was to leave corners out, but it went by which way the frames four before and three after moved, and while someone
@@ -149,7 +150,7 @@ change. The round of all seven scenes by day and at HOUR=22 is due with step 2.*
   drew; whether the walk itself is moved between two such pictures by the browser was not looked into.
 - A background run of the scenes dies with the Claude session: run series in the foreground, under ten minutes each.
 
-**0.13.0, steps 2 to 5, done on 27 Dec 2026 (not committed, not pushed, not installed).** How each works is in the design. 213 unit tests pass; the seven scenes by day and at HOUR=22 and
+**0.13.0, steps 2 to 5, done on 27 Dec 2026 (committed on 28 Dec, not pushed, never installed on its own).** How each works is in the design. 213 unit tests pass; the seven scenes by day and at HOUR=22 and
 `coffee` with SLOW=6 alone pass with all five steps in place. In two rounds `calls` by day lost its first picture to the browser ("Unable to capture screenshot"); 0.12.0's page did too, 1 run
 of 5, so `shot()` in `tools/office-look.js` asks once more and says so. Each picture was
 sent to the owner, who asked not to be waited for ("do not stop anymore, do in one tab") and has not said anything about them yet.
@@ -163,12 +164,23 @@ sent to the owner, who asked not to be waited for ("do not stop anymore, do in o
 - 0.13.0 is packed (`claude-usage-meter-0.13.0.vsix`) and passes `tools/office-ide.js` in throwaway profiles of both editors; not installed in the owner's. The first package held 69 files of
   `.remember/`, a plugin's private session notes: `.vscodeignore` named no dot folders. It leaves them all out now and the package holds the same files as 0.12.0. Read the list `vsce` prints.
 - `plan/monitor.test.js` ("a worker that really crashes") waits a fixed 500 ms and failed in three runs in that time; alone it passes. Not touched.
-**HR's room with three people: sketched on 27 Dec 2026, shown to the owner, not built. It waits for the owner's pick.** Drawn in a copy of `media/` outside the repository.
-- A, side by side, 322 px wide (132 today): Claude's pick, because every face, plate and dot is free. Of 700 cases (560 to 1240 px wide, 5 to 24 desks) 170 need one more row of desks.
-- B, the head behind the two, 226 px wide and the office 34 px higher: 85 of 700 need one more row, but the head's desk is half covered.
-- Salaries is today's HR. The head is green while either of the two is. Skills shows only what files prove: a shelf with a book for each skill in the repository's `.claude/skills` and their
-  number; green when a skill file was just added or changed, or an open tab just loaded a skill. All three are in no count, use no tokens and change nothing.
-- What there is to show, measured the same day: 14 of 26 repositories have skills of their own (1 to 34), and the tabs of 14 days loaded a skill 202 times, 44 different ones.
+
+**The owner's answers, 28 Dec 2026** ("build HR's room side by side, managers only answers delay"):
+- HR's room: A, side by side. B (the head behind the two, 226 px wide, the head's desk half covered) is dropped.
+- The manager answers questions about delay and hands out no work.
+
+**0.14.0, done on 28 Dec 2026 (committed the same day, not pushed, installed in both of the owner's editors).** How it works is in the design.
+- Eight desks stand 5 and 3 beside the room and not 4 and 4 as in the sketch, because the room fills the second row. Eleven stand 7 and 4, as in the sketch.
+- One row more, by the width of the picture (the page is 40 px wider): at 860 px with 12, 13, 19 and 20 desks; at 960 and 1000 px with 14, 15, 22 and 23; at 1100 px with 16 and 17; at 1240 px with 18 and 19; at 700 px with 8, 9, 13, 14, 18, 19, 23
+  and 24. The sketch had said 170 of 700, counting 5 to 7 desks too, which never occur (eight at least).
+- `calls` once said "nobody walks for the pay": it was an agent on its way back from the coffee machine. The check leaves out whoever is in the cafeteria now.
+- 220 unit tests pass; the seven scenes by day and at HOUR=22 and `coffee` with SLOW=6 by day pass. `coffee` with SLOW=6 at 22:00 had three complaints in
+  one run, while other commands ran beside it (13 pictures of someone walking up are too few, 2977 ms at the machine, and "walks up with the face to us" in one picture), and passed 3 of 3 alone after that. The computer was 96 to 100% busy with other programs then and at 71 to 77% of its base clock. The code of the walk is the same as in 0.13.0.
+- Packed (`claude-usage-meter-0.14.0.vsix`, the same files as 0.13.0) and opened with `tools/office-ide.js` in throwaway profiles of VS Code and Antigravity: PASS in both. The tool takes the name of one
+  editor as its third argument, so both can run side by side. In Antigravity the page was read, not seen, as before.
+- Found after the pictures: a manager that a CEO asks would have come in through the gate, been counted and been paid. `runs()` leaves its records out now, for the page too.
+- A lead agent with a closed list of agents it may start cannot ask the manager until that list names `office-manager`. A tab without such a list can ask at once.
+- A CEO's question reads about 37,000 tokens (Haiku), because a real agent loads its whole surroundings; the page's own question reads 1,500. If CEOs ask often, look for a cheaper way first.
 
 1. **The limits on the wall board.** The board in the meeting room (`furniture()` in `media/office.js`; two meaningless lines today) shows the 5-hour and the weekly limit as two bars with their
    numbers, from `~/.claude/usage-meter/latest.json`, which the status bar already reads: reuse that reading, add no second one. The board is 82 by 21 px and the wall 32 px high, so it grows

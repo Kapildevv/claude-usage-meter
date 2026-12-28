@@ -1,7 +1,7 @@
 // node tools/office-look.js <this folder> <empty folder>: plays the office with made-up agents in a real browser, takes
 // pictures, and fails on what the unit tests cannot see: a page error, a name nobody can read, someone walking for a talk
 // that is a phone call, two ends of a call with different numbers, joy for someone who is not being paid, a cup that comes from
-// nowhere, a desk that shows other work than its agent's, a name lost in the dark, a wall board that shows other limits than were read, a pile of folders that is not its agent's. SCALE=2: finer pictures. The page's clock stands at
+// nowhere, a desk that shows other work than its agent's, a name lost in the dark, a wall board that shows other limits than were read, a pile of folders that is not its agent's, a shelf in HR's room with other skills than were read. SCALE=2: finer pictures. The page's clock stands at
 // 11:00 (HOUR=22 for another); the scene `work` has hours of its own. SLOW=6: the page gets a sixth of the processor, as on a busy computer. A third argument plays one scene only: calls, back, coffee, huddle, manager, work or real. Three at a time side by side,
 // each with an empty folder of its own; all six at once are too much for `calls`, which measures two seconds.
 const fs = require('fs')
@@ -36,14 +36,16 @@ const inTime = ms => new Date(Date.now() + ms).toISOString()
 const DONE = { 'code-fixer': 3, 'qa-tester': 1, 'data-analyst': 12, 'general-purpose': 4 }
 const LIMITS = () => ({ five: { percent: 18, resetsAt: inTime(4.21 * HOURS) }, week: { percent: 77, resetsAt: inTime(74 * HOURS) }, at: Date.now() - 3 * 60e3 })
 
+const SKILLS = { count: 17, changed: { name: 'ship', at: Date.now() - 50 * HOURS }, loaded: { name: 'store-checks', at: Date.now() - 4 * 60e3 } }
+
 /** An office of its own clock: `look` moves the clock and gives the model for these runs. */
 function office(repo = 'shop-app') {
   const memory = {}
-  const o = { now: NOW, manager: { facts: [], say: 'calm', calling: false, calls: 3, tokens: 5400, limit: 60 }, limits: LIMITS(), done: DONE }
+  const o = { now: NOW, manager: { facts: [], say: 'calm', calling: false, calls: 3, tokens: 5400, limit: 60 }, limits: LIMITS(), done: DONE, skills: SKILLS }
   o.run = (id, type, label, over) => ({ id, type, label, tab: 't1', state: 'working', startedAt: o.now - 600e3, wroteAt: o.now, tool: 'Bash', messages: [], ...over })
   o.look = (ms, { runs = [], past = [], tabs = [CEO] }) => {
     o.now += ms
-    return buildOffice({ repo: { key: 'k', label: repo }, repos: [{ key: 'k', label: repo, tabs: tabs.length }], roster, tabs, runs, past, lastJobs: { researcher: { label: 'Compare stores', at: NOW - 3600e3 } }, manager: o.manager, limits: o.limits, doneToday: o.done, now: o.now }, memory)
+    return buildOffice({ repo: { key: 'k', label: repo }, repos: [{ key: 'k', label: repo, tabs: tabs.length }], roster, tabs, runs, past, lastJobs: { researcher: { label: 'Compare stores', at: NOW - 3600e3 } }, manager: o.manager, limits: o.limits, doneToday: o.done, skills: o.skills, now: o.now }, memory)
   }
   return o
 }
@@ -82,6 +84,7 @@ function office(repo = 'shop-app') {
     const figs = [...document.querySelectorAll('.fig')]
     return {
       walking: figs.filter(f => f.classList.contains('walking')).map(name),
+      forCoffee: figs.filter(f => f.dataset.place === 'cafe').map(name), // on their way through the cafeteria, whatever else happens
       phones: Object.fromEntries(figs.filter(f => shown(f.querySelector('.phone'))).map(f => [name(f), f.querySelector('.phone').textContent + (shown(f.querySelector('.tag')) ? f.querySelector('.tag').textContent : '')])),
       joy: figs.filter(f => f.classList.contains('joy')).map(name),
       meeting: figs.filter(f => f.dataset.place === 'meeting').length,
@@ -176,8 +179,8 @@ function office(repo = 'shop-app') {
     await send(p, o.look(MEET + 100, { runs: [fixer, ended] }))
     await p.waitForTimeout(500)
     s = await see(p)
-    same('HR calls: only the one being paid is happy', [s.joy, s.phones['qa-tester'], s.phones.HR, s.lines], [['qa-tester'], '1', '1', 1])
-    same('nobody walks for the pay', s.walking, [])
+    same('HR calls: only the one being paid is happy', [s.joy, s.phones['qa-tester'], s.phones.Salaries, s.lines], [['qa-tester'], '1', '1', 1])
+    same('nobody walks for the pay', s.walking.filter(n => !s.forCoffee.includes(n)), [])
     await shot(p, `4-salary-by-phone-${theme}`)
     await p.waitForTimeout(2200)
     const joys = await p.evaluate(() => Object.fromEntries(Object.entries(joys).filter(([, j]) => j.from).map(([k, j]) => [k, j.ms])))
@@ -480,6 +483,31 @@ function office(repo = 'shop-app') {
     d = await piles({})
     same(`${where}: no job finished today`, [d.below, Object.keys(d).length, await p.evaluate(() => [...document.querySelectorAll('.desk:not(.boss) .thing')].every(n => getComputedStyle(n).display !== 'none'))], ['', 3, true])
     await piles(DONE)
+    // HR's room: three desks with their plates, and on the wall a book for each skill with the number beside it, the same in words below. When a skill was changed or
+    // loaded a moment ago, skills reads one and the head's dot is green too; salaries has nothing to do with it. The shelf follows without the floor being drawn again.
+    const hr = async skills => {
+      o.skills = skills
+      await send(p, o.look(0, { runs }))
+      await p.waitForTimeout(120)
+      await ready()
+      return p.evaluate(() => {
+        const shown = n => !!n && getComputedStyle(n).display !== 'none' && +getComputedStyle(n).opacity > 0.9
+        const figs = [...document.querySelectorAll('.fig[data-place=payroll]')].sort((a, b) => a.getBoundingClientRect().x - b.getBoundingClientRect().x)
+        const plates = [...document.querySelectorAll('.desk.hrdesk .label')].map(n => [n.textContent, n.getBoundingClientRect()])
+        const [shelf, below] = [document.querySelector('.floor .shelf'), document.querySelector('#skills')]
+        const wood = shelf.querySelector('.wood').getBoundingClientRect()
+        const spines = [...shelf.querySelectorAll('.books rect:nth-child(odd)')].map(n => n.getBoundingClientRect())
+        return { plates: plates.map(([t]) => t), apart: plates.every(([, r], i) => !i || r.left > plates[i - 1][1].right + 8), dots: figs.map(f => f.dataset.lit), holds: figs.map(f => ['book', 'cash', 'handy'].filter(c => shown(f.querySelector(`.${c}`))).join()), books: spines.length, onTheShelf: spines.every(r => r.left > wood.left && r.right < wood.right && r.bottom <= wood.bottom),
+          number: document.querySelector('.floor .skills-n').textContent, tip: shelf.querySelector('title').textContent === below.textContent && figs[2].title.startsWith(below.textContent), below: below.hidden ? '' : below.textContent, sameFloor: window.floor0 === document.querySelector('.floor') }
+      })
+    }
+    const room = (over = {}) => ({ plates: ['Head of HR', 'Salaries', 'Skills'], apart: true, dots: ['off', 'off', 'off'], holds: ['', '', ''], books: 12, onTheShelf: true, number: '17 skills', tip: true, below: 'Skills: this repository has 17 of its own, the last one changed 2 days ago (ship). Last loaded by an open tab today: store-checks, 4 min ago.', sameFloor: true, ...over })
+    same(`${where}: HR's room`, await hr(SKILLS), room())
+    const readsNow = { dots: ['on', 'off', 'on'], holds: ['', '', 'book'] }
+    same(`${where}: a skill was just added`, await hr({ count: 3, changed: { name: 'new-one', at: o.now } }), room({ ...readsNow, books: 3, number: '3 skills', below: 'Skills: this repository has 3 of its own, the last one changed under 1 min ago (new-one). No open tab has loaded one today.' }))
+    await p.locator('#stage').screenshot({ path: `${T}/s-19-skills-${theme}-${hour}.png` })
+    same(`${where}: no skills`, await hr({ count: 0 }), room({ books: 0, number: 'no skills', below: 'Skills: this repository has none of its own (.claude/skills). No open tab has loaded one today.' }))
+    await hr(SKILLS)
     // Glass towards the corridor for the three rooms: two panes each, beside the door, with the room's own floor seen through them and no plaster left there.
     const glass = await p.evaluate(() => [...document.querySelectorAll('.floor .pane')].map(pane => {
       const r = pane.getBoundingClientRect()
@@ -617,7 +645,7 @@ function office(repo = 'shop-app') {
       dot: getComputedStyle(document.querySelector('.fig[data-place=ceo] .lit')).backgroundColor === getComputedStyle(document.querySelector('.count.working i')).backgroundColor,
       top: document.querySelector('#counts').textContent,
     }))
-    same('three tabs: one CEO', [seen.ceos.length, seen.ceos[0]?.slice(0, 2), seen.desks], [1, ['CEO', 'waiting'], 2]) // the second such desk is HR's
+    same('three tabs: one CEO', [seen.ceos.length, seen.ceos[0]?.slice(0, 2), seen.desks], [1, ['CEO', 'waiting'], 4]) // the other three such desks are HR's
     check(seen.dot, 'three tabs: one of them works, so the dot is green')
     check(/Waiting for you: Write the texts \(needs a permission\)/.test(seen.top), `three tabs: the top says ${seen.top}`)
     check(['Ship the release: working', 'Write the texts: waiting for a permission from you', 'Old plan: idle'].every(t => seen.ceos[0]?.[2]?.includes(t)), `three tabs: hovering says ${seen.ceos[0]?.[2]}`)
