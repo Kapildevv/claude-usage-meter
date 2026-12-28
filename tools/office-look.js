@@ -391,7 +391,7 @@ function office(repo = 'shop-app') {
         const name = d.querySelector('.label').textContent
         const open = d.querySelector('.lid').getBoundingClientRect().height > 8
         if (name && open) (out[name] ??= []).push(shown(d.querySelector('.page')) ? 'page' : 'term')
-        if (name && !d.querySelector('.rim')) out[name].push('no screen')
+        if (name && !d.querySelector('.computer')) (out[name] ??= []).push('no laptop')
       }
       return Object.fromEntries(Object.entries(out).filter(([, v]) => v.length))
     })

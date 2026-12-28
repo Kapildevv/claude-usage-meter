@@ -44,6 +44,15 @@ for (const gap of [17, 35, 60, 90, 150]) {
   })
 }
 
+test('a short step sideways between two ways up is no fault, wherever the pictures fall', () => {
+  // From the aisle at 298 to the door at 286: over in 52 ms, so a slow page has one picture of it or none, and the face it shows there is right.
+  for (const gap of [35, 50, 80, 110, 150, 200]) for (let low = 600; low < 650; low++) {
+    const path = [{ x: 359, y: low }, { x: 298, y: low }, { x: 298, y: 408 }, { x: 286, y: 408 }, { x: 286, y: 278 }, { x: 294, y: 78 }]
+    assert.deepEqual(walkFaults({ fixer: kept(path, gap), back: kept([...path].reverse(), gap) }).faults, [], `${gap} ms, from ${low}`)
+    assert.equal(walkFaults({ fixer: kept(path, gap, 2) }).faults.length, 1, `two pictures late, ${gap} ms, from ${low}`)
+  }
+})
+
 test('a page that turns two pictures late is caught, on the way up and on the way down', () => {
   const up = walkFaults({ fixer: kept(TO_THE_MACHINE, 35, 2) })
   assert.equal(up.faults.length, 1)

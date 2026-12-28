@@ -467,6 +467,10 @@ test('near a limit the board says when it resets, from the same level and in the
   assert.deepEqual(at(95, undefined), ['95%', true])
 })
 
+test('plain laptops: no maker and no mark on them, in the drawing or in the words', () => {
+  for (const file of ['../media/office.js', '../media/office.css', './panel.js']) assert.doesNotMatch(require('node:fs').readFileSync(require.resolve(file), 'utf8'), /apple|\bmacs?\b/i, file)
+})
+
 test('the shelf in HR\'s room: a book for each skill the repository has, twelve at most, and the number beside it', () => {
   assert.deepEqual([0, 1, 12, 34].map(count => shelf({ count })), [{ books: 0, text: 'no skills' }, { books: 1, text: '1 skill' }, { books: 12, text: '12 skills' }, { books: 12, text: '34 skills' }])
   assert.deepEqual(shelf(undefined), { books: 0, text: '' }) // nothing read: nothing said

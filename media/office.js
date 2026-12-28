@@ -756,12 +756,13 @@
         ...lit('o-top', 'path', { d: 'M9 22h78l7 9H2z' }, { class: 'wood' }),
         svg('path', { class: 'edge', d: 'M2 31h92v3.5H2z' }),
         svg('ellipse', { class: 'glow', cx: 48, cy: 1, rx: 34, ry: 24, fill: 'url(#o-glow)' }),
-        // The back of the screen: one matte piece of silver, nearly white, on a foot of the same.
-        svg('ellipse', { cx: 48, cy: 27.6, rx: 11, ry: 2.2, fill: K, 'fill-opacity': 0.25 }),
-        ...lit('o-top', 'path', { d: 'M39.5 26.2q0-1.2 1.4-1.2h14.2q1.4 0 1.4 1.2v.9h-17z' }, { class: 'silver low' }),
-        ...lit('o-metal', 'path', { d: 'M43.6 17h8.8l.8 8.6h-10.4z' }, { class: 'silver foot' }),
-        ...lit('o-metal', 'rect', { x: 29.5, y: 0, width: 37, height: 22, rx: 2.4 }, { class: 'silver' }),
-        svg('rect', { class: 'rim', x: 29.8, y: 0.3, width: 36.4, height: 21.4, rx: 2.2 }),
+        // The laptop, open towards whoever sits there: we see the back of its lid, one matte piece of silver, nearly white, with nothing on it.
+        svg('g', { class: 'computer' },
+          svg('ellipse', { cx: 48, cy: 28.4, rx: 20, ry: 2.2, fill: K, 'fill-opacity': 0.25 }),
+          svg('path', { class: 'silver low', d: 'M31 25.8h34l2 3H29z' }),
+          ...lit('o-metal', 'rect', { x: 31, y: 4.4, width: 34, height: 21.6, rx: 2 }, { class: 'silver' }),
+          svg('rect', { class: 'rim', x: 31.3, y: 4.7, width: 33.4, height: 21, rx: 1.8 }),
+          svg('rect', { class: 'hinge', x: 36, y: 25.3, width: 24, height: 1.6, rx: 0.8 })),
         ...(things === cashbox ? [] : [laptop()]), // the money lies there
         svg('g', { class: 'thing' }, ...things()),
         svg('g', { class: 'pile' }),

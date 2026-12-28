@@ -2,8 +2,8 @@
 
 Read first: `docs/office-tab-design.md`, `office/sources.js`, `office/model.js`, `media/office.js`, `media/office.css`.
 0.10.0 is committed and pushed (public: github.com/Kapildevv/claude-usage-meter). 0.11.0 and 0.12.0 are committed on `main` since 27 Dec 2026, each as its own commit, with the
-owner's word. 0.13.0, 0.14.0 and 0.15.0 followed on 28 Dec 2026 in the same way. None of the five is pushed. 0.15.0 is installed in both of the owner's editors since that day.
-A push needs the owner's word again: the repository is public.
+owner's word. 0.13.0, 0.14.0 and 0.15.0 followed on 28 Dec 2026 in the same way. 0.16.0 followed on 29 Dec 2026, was installed in
+both of the owner's editors and pushed with the five before it. The next push needs the owner's word again: the repository is public.
 
 ## Measured on this computer, 26 Dec 2026
 - Commands of agents, all 1,088 records, 40,126 calls: 310 took over 5 min, 77 over 10, 37 over 12, 9 over 20, none over 30
@@ -188,6 +188,13 @@ required; she only showed a green dot while one of the other two was at work. Sa
 - If regular skill reviews ever start, a head who shows how many skill changes wait for the owner's yes would have something to do. Not before.
 - 220 unit tests pass; the seven scenes by day and at HOUR=22, and `coffee` with SLOW=6 alone at both hours, pass at the first run.
 - Packed (`claude-usage-meter-0.15.0.vsix`, the same files as 0.14.0) and opened with `tools/office-ide.js` in throwaway profiles of VS Code and Antigravity: PASS in both.
+
+**0.16.0, done on 29 Dec 2026 (committed, pushed and installed in both of the owner's editors the same day).** Laptops in place of the screens on a stand, plain ("no brand", the owner).
+- The lid stands on the desk and is 34 by 22 px. A blank white sheet looked like paper, so it has a grey hinge and an edge of its lower half.
+- A test in `office/page.test.js` keeps makers' names and marks out of the page. Draw none again: the repository is public.
+- 222 unit tests pass, and the seven scenes by day and at HOUR=22, `coffee` with SLOW=6 alone at both hours.
+- `coffee` failed in 3 of 5 runs first ("walks up with the face to us", one agent, one spot). It was the check again, not the walk: a sidestep of 12 px between two ways up. `tools/walk-check.js` says
+  how, and a test has it. The one unexplained complaint of 0.14.0 at night may have been the same.
 
 1. **The limits on the wall board.** The board in the meeting room (`furniture()` in `media/office.js`; two meaningless lines today) shows the 5-hour and the weekly limit as two bars with their
    numbers, from `~/.claude/usage-meter/latest.json`, which the status bar already reads: reuse that reading, add no second one. The board is 82 by 21 px and the wall 32 px high, so it grows

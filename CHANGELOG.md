@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.16.0
+
+- **Office tab: laptops on the desks** in place of screens on a stand: plain silver, with no maker's mark.
+
 ## 0.15.0
 
 - **Office tab: no head of HR any more.** She only showed a green dot while one of the other two was at work. **Salaries** and **Skills** stay, side by side.

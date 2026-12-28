@@ -76,7 +76,7 @@ Measured on 5 open tabs: 13 to 27 ms for a look, 14 ms for the manager's at ever
 agent between two tools goes on with what it did. Measured on the 215 newest records, 10,038 calls: 79% commands, 8% reading, 3% searching, 0.6% edits, 9% other. So most desks show green
 text. Telling a command that reads from one that builds would mean reading the command, and the README promises that none is kept: the owner's decision. It stays with one kind of work for 42 s
 (median); one change in ten comes within a second, so what appears is faded in.
-The big screen shows us its back, so there is a small second one that is turned to us. Without motion (a setting of the system) the things are still there.
+The laptop is open towards whoever sits there and shows us the back of its lid, plain and with no maker's mark (owner, 29 Dec 2026), so there is a small second one that is turned to us. Without motion (a setting of the system) the things are still there.
 Not shown: on the phone (both hands are taken), in the meeting room, on the way. A desk starts when its owner has sat down.
 
 **Day and night** (0.11.0). `daylight(hour)` gives how dark it is (0 to 1) and two colours of the sky; the page asks its own clock every 20 s, because the panel sends nothing while the office
