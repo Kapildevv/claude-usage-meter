@@ -102,7 +102,7 @@ have open as an office, and keeps it live:
 | **HR** | a small room in the corner. HR calls each agent after a finished job and pays it, which makes it happy for two seconds; only for show, and HR is in no count |
 | **Work stations** | the repository's own agents (`.claude/agents`), each at its own desk, working or idle, and helpers at work |
 | **Gate** | helpers that are not the repository's own agents come in and leave here |
-| **Corridor** | the office manager, who watches every repository with an open tab, not only this one, and is in no count |
+| **Corridor** | the office manager at a reception counter, who watches every repository with an open tab, not only this one, and is in no count |
 
 - **The dot** on every figure: green while it is actively working, red when it is not.
 - **What someone is doing** can be seen at the desk. It is the last tool the agent used, by its name; Claude Code records no more than that until the next one.
@@ -119,10 +119,13 @@ have open as an office, and keeps it live:
   Many agents read and write files with commands, and then you see green text.
 - **Day and night** follow the computer's clock, with the same hours all year. In the evening the light is on over whoever is at work or waits for you.
 - **Your limits** hang on the board in the meeting room: the 5-hour and the weekly limit as two bars with their numbers, the same reading the status bar
-  shows. Below the picture the same stands in words, with when it was read and when each limit resets. The bars are blue at any level. Before the first reading the board says so.
+  shows. Below the picture the same stands in words, with when it was read and when each limit resets. The bars are blue at any level. From 80% the
+  time to the reset stands beside the number, and from 90% the row is dark with white text. Before the first reading the board says so.
 - **Folders on a desk** are the jobs its agent finished today, since midnight on this computer, in the tabs that are still open: one folder each up to
-  five, from the sixth on a number. Below the picture stands the sum, with the jobs of agents that have no desk of their own. An agent that is given more work on
-  a job it had finished counts once, and not while it works again.
+  five, from the sixth on a number. Below the picture stands the sum, with the jobs of agents that have no desk of their own. An agent that is given more work after
+  a job gets a folder for each time it finishes, and keeps them while it works again. In a long tab the number can grow for a few seconds after you open the
+  Office tab, while today's earlier part of the record is read.
+- **Going for a coffee** nobody carries a name; the desk keeps it.
 - **Phones.** Everyone has one, so nobody leaves the desk for a talk between two. A cloud over a figure means it is talking.
   - On the phone with the CEO: **CEO** stands beside the agent.
   - Two or more others on one call: the same **number** on each phone, and a dotted line between them.
@@ -199,7 +202,8 @@ stacks. Change it with `claudeUsageMeter.notify.style`.
   It keeps the titles Claude Code gave the tabs, folder and branch names and counts only (never what you typed), and runs `git status` at most every 30 seconds per
   repository, and only while the tab is visible.
 - **The Office tab** reads the same list of sessions, the headers of the repository's agent files (`.claude/agents`), and each
-  agent's small record beside its transcript, with the last 128 KB of the transcript while the agent is unfinished, and the last 256 KB of each open tab's transcript for how its agents ended. It keeps
+  agent's small record beside its transcript, with the last 128 KB of the transcript while the agent is unfinished, and the last 256 KB of each open tab's transcript for how its agents ended. For the folders
+  it reads the rest of today in the transcripts of the tabs shown, once, after the picture is out: backwards to midnight, 64 MB at most. It keeps
   agent names, their short job labels, tool names and times, and counts how many jobs each agent finished today: no prompts, commands, file names or message text. For the question about
   a set of jobs it reads what each agent was asked and its last report.
 

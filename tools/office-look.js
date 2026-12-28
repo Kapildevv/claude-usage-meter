@@ -12,6 +12,7 @@ const { HUDDLE, MEET, buildOffice } = require(X + '/office/model.js')
 const { OfficeReader } = require(X + '/office/sources.js')
 const { Manager } = require(X + '/office/manager.js')
 const { pickWindows, wallBoard } = require(X + '/format.js')
+const { walkFaults } = require('./walk-check.js') // this folder's, whichever version <this folder> names
 
 const body = /<body[\s\S]*<\/main>/.exec(fs.readFileSync(X + '/office/panel.js', 'utf8'))[0]
 const themes = {
@@ -61,7 +62,15 @@ function office(repo = 'shop-app') {
     return p
   }
   const send = (p, model) => p.evaluate(m => window.postMessage({ type: 'office', model: m }, '*'), model)
-  const shot = (p, name) => p.screenshot({ path: `${T}/s-${name}.png`, fullPage: true })
+  // The browser itself refuses a picture now and then, 0.12.0's page too (1 run in 5, three scenes at once): asked once more, and said.
+  const shot = (p, name) => {
+    const take = () => p.screenshot({ path: `${T}/s-${name}.png`, fullPage: true })
+    return take().catch(e => {
+      if (!/Unable to capture screenshot/.test(e.message)) throw e
+      console.log(`note: the browser refused the picture ${name}, taken again`)
+      return take()
+    })
+  }
   const settled = async p => {
     await p.waitForFunction(() => !document.querySelector('.walking'), undefined, { timeout: 8000 })
     await p.waitForTimeout(300)
@@ -97,7 +106,7 @@ function office(repo = 'shop-app') {
         return r?.width ? r : undefined
       }
       const bad = []
-      const owners = [...document.querySelectorAll('.fig'), ...document.querySelectorAll('.desk')]
+      const owners = [...document.querySelectorAll('.fig'), ...document.querySelectorAll('.desk, .counter')]
       const say = document.querySelector('.say')?.getBoundingClientRect()
       const texts = owners.flatMap(o => ['.name', '.label', '.phone', '.tag'].map(q => ({ o, q, z: +o.style.zIndex, n: o.querySelector(q), r: words(o.querySelector(q)) })).filter(t => t.r))
       for (const t of texts) {
@@ -254,7 +263,7 @@ function office(repo = 'shop-app') {
         for (const f of document.querySelectorAll('.fig')) {
           const shown = q => getComputedStyle(f.querySelector(q)).display !== 'none'
           const at = f.querySelector('.person').getBoundingClientRect()
-          const now = { t: performance.now(), x: at.x + 24 - floor.x, y: at.bottom - floor.y, walks: f.classList.contains('walking'), back: shown('.nape'), cup: shown('.drink'), brews: f.classList.contains('brewing'), pours: getComputedStyle(document.querySelector('.pour')).display !== 'none', place: f.dataset.place }
+          const now = { t: performance.now(), at: document.timeline.currentTime, x: at.x + 24 - floor.x, y: at.bottom - floor.y, walks: f.classList.contains('walking'), waits: f.classList.contains('queueing'), named: shown('.name'), back: shown('.nape'), cup: shown('.drink'), brews: f.classList.contains('brewing'), pours: getComputedStyle(document.querySelector('.pour')).display !== 'none', place: f.dataset.place }
           ;(trail[f.querySelector('.name').textContent] ??= []).push(now)
         }
         window.filming = requestAnimationFrame(step)
@@ -291,21 +300,21 @@ function office(repo = 'shop-app') {
       check(t.some(s => s.cup && s.walks), `coffee: ${name} does not carry the cup from the machine`)
       check(!t.at(-1).back && t.at(-1).cup, `coffee: ${name} does not face us with a cup at the end`)
     }
-    let up = 0
-    const late = {} // how long someone has looked the wrong way, in ms: a turn may come a few frames after the corner
-    for (const [name, t] of Object.entries(trail)) for (let i = 1; i < t.length; i++) {
-      const [a, b] = [t[i - 1], t[i]]
-      if (!a.walks || !b.walks) continue
-      // Not at a corner: the class turns a frame or so beside it.
-      const steady = t.slice(Math.max(0, i - 4), i + 4).every(s => s.walks) && t[i + 3] && Math.sign(t[i + 3].y - b.y) === Math.sign(b.y - a.y) && Math.sign(t[i - 4]?.y - t[i - 3]?.y) === Math.sign(a.y - b.y)
-      if (!steady || Math.abs(b.y - a.y) < Math.abs(b.x - a.x) * 0.6) continue
-      if (b.y < a.y - 0.5) up++
-      const wrong = (b.y < a.y - 0.5 && !b.back) || (b.y > a.y + 0.5 && b.back)
-      late[name] = wrong ? (late[name] ?? 0) + b.t - a.t : 0
-      if (late[name] > 60) { check(false, `${name} walks ${b.y < a.y ? 'up with the face' : 'down with the back'} to us at ${Math.round(b.x)},${Math.round(b.y)}`); break }
-      check(Math.hypot(b.x - a.x, b.y - a.y) < 20 + 0.6 * (b.t - a.t), `${name} jumps at ${Math.round(b.x)},${Math.round(b.y)}`)
+    // No name on the way to the machine, in the line, or on the way back to a desk: names lay over each other there. The desk keeps it, and whoever stands in the
+    // cafeteria with a cup shows it again.
+    const backers = Object.entries(trail).filter(([, t]) => t[0].place === 'cafe' && t.at(-1).place === 'desk')
+    check(backers.length >= 2, `coffee: ${backers.length} came back from one`)
+    for (const [name, t] of [...goers, ...backers]) {
+      const named = t.filter(s => (s.walks || s.waits) && s.named).length
+      check(!named, `coffee ${theme}: ${name} shows a name on the way in ${named} of ${t.filter(s => s.walks || s.waits).length} pictures`)
     }
-    check(up > 20, `coffee: only ${up} pictures of someone walking up`)
+    for (const [name, t] of goers) check(t.at(-1).named, `coffee ${theme}: ${name} stands in the cafeteria without a name`)
+    const plates = await p.evaluate(() => [...document.querySelectorAll('.desk .label')].filter(n => getComputedStyle(n).display !== 'none').map(n => n.textContent))
+    for (const [name] of [...goers, ...backers]) check(plates.includes(name), `coffee ${theme}: no name on the desk of ${name}`)
+    // Who shows the wrong side on the way: judged by tools/walk-check.js, which says why a slow page is not blamed for the tool's own reading.
+    const { up, faults } = walkFaults(trail)
+    for (const fault of faults) check(false, `coffee ${theme} at ${hour ?? +(process.env.HOUR || 11)}:00: ${fault}`)
+    check(up > 20, `coffee ${theme} at ${hour ?? +(process.env.HOUR || 11)}:00: only ${up} pictures of someone walking up, too few to judge`)
     await p.close()
   }
 
@@ -323,15 +332,27 @@ function office(repo = 'shop-app') {
         const [say, words, fig, stage] = ['.say', '.say .words', '.fig[data-kind=manager]', '#stage'].map(q => document.querySelector(q))
         const [b, w, s] = [say, words, stage].map(n => n.getBoundingClientRect())
         const top = document.elementFromPoint(w.x + w.width / 2, w.y + 6)
-        return { text: words.textContent, when: say.querySelector('.when').textContent, lit: fig.dataset.lit, inside: b.left >= s.left && b.right <= s.right && b.top >= s.top && w.bottom <= b.bottom, whole: words.scrollHeight <= words.clientHeight + 1, seen: say.contains(top), below: document.querySelector('#manager').textContent, counts: document.querySelector('#counts').textContent }
+        // How much wider than its widest line the bubble is, whether its last line is whole, and whether it leaves the meeting room's doorway free: the third door.
+        const range = document.createRange()
+        range.selectNodeContents(words)
+        const lines = [...range.getClientRects()].filter(r => r.top < w.bottom - 4)
+        const when = document.createRange()
+        when.selectNodeContents(say.querySelector('.when'))
+        const wide = Math.max(...lines.map(r => r.right), when.getBoundingClientRect().right) - Math.min(...lines.map(r => r.left))
+        const gaps = [...document.querySelectorAll('.floor .pane')].map(n => n.getBoundingClientRect()).sort((a, b) => a.x - b.x)
+        const [counter, body] = [document.querySelector('.counter'), fig.querySelector('.person')].map(n => n.getBoundingClientRect())
+        return { spare: Math.round(b.width - wide), cutLine: Math.round(w.height) % 15, high: Math.round(b.height), sticksOut: Math.round(when.getBoundingClientRect().bottom - b.bottom), door: b.left > gaps[5].x - 1 || b.right < gaps[4].right ? 'free' : 'covered',
+          seat: [document.querySelector('.counter .label').textContent, getComputedStyle(fig.querySelector('.name')).display, counter.top < body.bottom - 12 && counter.left < body.left && counter.right > body.right ? 'behind the counter' : 'standing', document.querySelectorAll('.counter').length],  text: words.textContent, when: say.querySelector('.when').textContent, lit: fig.dataset.lit, inside: b.left >= s.left && b.right <= s.right && b.top >= s.top && w.bottom <= b.bottom, whole: words.scrollHeight <= words.clientHeight + 1, seen: say.contains(top), below: document.querySelector('#manager').textContent, counts: document.querySelector('#counts').textContent }
       })
       check(got.inside && got.seen, `manager ${name} ${width}: the bubble is cut or covered`)
+      check(got.spare <= (got.whole ? 30 : 60) && !got.cutLine && got.sticksOut < 0 && got.high <= 72, `manager ${name} ${width}: the bubble does not fit its words: ${JSON.stringify([got.spare, got.cutLine, got.sticksOut, got.high])}`)
+      same(`manager ${name} ${width}: the seat`, got.seat, ['Manager', 'none', 'behind the counter', 1])
       check(/4 working/.test(got.counts), `manager: counted as an agent: ${got.counts}`)
       await p.screenshot({ path: `${T}/s-14-manager-${name}-${theme}-${width}.png`, fullPage: true })
       return got
     }
     let g = await play({}, 'calm')
-    same('manager calm', [g.text, g.when, g.lit, g.whole], ['Nobody waits for you, and no agent is silent or failed.', 'now', 'off', true])
+    same('manager calm', [g.text, g.when, g.lit, g.whole, width < 800 || g.door], ['Nobody waits for you, and no agent is silent or failed.', 'now', 'off', true, width < 800 || 'free'])
     const facts = [{ kind: 'waits', repo: 'shop-app', who: 'Ship the release', needs: 'a permission' }, { kind: 'silent', repo: 'site', who: 'fixer', task: 'Mend the menu', since: Date.now() - 12 * 60e3 }, { kind: 'lost', repo: 'site', who: 'writer', task: 'Texts', since: Date.now() }]
     g = await play({ facts, say: 'facts', calling: true }, 'facts')
     check(g.lit === 'on' && /And 1 more\.$/.test(g.text) && /site: writer did not finish “Texts”/.test(g.below), `manager facts: ${JSON.stringify(g)}`)
@@ -341,7 +362,7 @@ function office(repo = 'shop-app') {
     o.manager = undefined
     await send(p, o.look(0, { runs }))
     await settled(p)
-    same('manager switched off', await p.evaluate(() => [document.querySelectorAll('.say, .fig[data-kind=manager]').length, document.querySelector('#manager').hidden]), [0, true])
+    same('manager switched off', await p.evaluate(() => [document.querySelectorAll('.say, .counter, .fig[data-kind=manager]').length, document.querySelector('#manager').hidden]), [0, true])
     await p.close()
   }
 
@@ -398,6 +419,30 @@ function office(repo = 'shop-app') {
     check(b.hovered && b.blue && b.inside, `${where}: the wall board is covered, outside the picture, or its bars are in a colour that means a state: ${JSON.stringify(b)}`)
     b = await wall({ five: { percent: 104 }, week: { percent: 77, resetsAt: inTime(-60e3) }, at: Date.now() })
     same(`${where}: over the limit, and after a reset`, [b.shares, b.numbers, b.sameFloor], [[1, 0], ['104%', '0%'], true])
+    // Near a limit: the time to the reset beside the number from 80%, a dark row with white text from 90%, bars of one length, no word over a bar.
+    const near = async (five, week, name) => {
+      await wall({ five: { percent: five, resetsAt: inTime(1.34 * HOURS) }, week: { percent: week, resetsAt: inTime(51.5 * HOURS) }, at: Date.now() })
+      const got = await p.evaluate(() => {
+        const g = document.querySelector('.floor .board')
+        const lum = c => c.match(/\d+/g).slice(0, 3).map(v => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0)
+        const inner = g.querySelector('.dusk').getBoundingClientRect()
+        return [...g.querySelectorAll('.b-row')].map(r => {
+          const [rail, used, num, band] = ['.b-rail', '.b-used', '.b-num', '.b-band'].map(q => r.querySelector(q))
+          const dark = getComputedStyle(band).display !== 'none'
+          const [red, green, blue] = getComputedStyle(used).fill.match(/\d+/g).map(Number)
+          const [a, b] = [lum(getComputedStyle(num).fill), dark ? lum(getComputedStyle(band).fill) : lum('rgb(243, 245, 248)')]
+          return { text: num.textContent, dark, rail: rail.getAttribute('width'), clear: num.getBoundingClientRect().left - rail.getBoundingClientRect().right >= 3 && num.getBoundingClientRect().right <= inner.right, blue: blue > red + 40 && blue > green + 20, contrast: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 7 }
+        })
+      })
+      const row = (text, dark) => ({ text, dark, rail: got[0].rail, clear: true, blue: true, contrast: true })
+      if (name) await p.screenshot({ path: `${T}/s-18-board-${name}-${theme}-${hour}.png`, clip: await p.evaluate(() => { const r = document.querySelector('.floor .board').getBoundingClientRect(); return { x: r.x - 14, y: r.y - 6, width: r.width + 28, height: r.height + 14 } }) })
+      const time = (n, t) => (n >= 80 ? `${n}% ↻${t}` : `${n}%`)
+      same(`${where}: the board at ${five}% and ${week}%`, got, [row(time(five, '1h21m'), five >= 90), row(time(week, '2d3h'), week >= 90)])
+      check(+got[0].rail >= 30, `${where}: the bars are only ${got[0].rail} long`)
+    }
+    await near(94, 82, 'near')
+    await near(100, 100, 'full')
+    await near(79, 89)
     b = await wall(undefined)
     same(`${where}: no reading`, [b.numbers, b.none, /^No reading of your limits yet/.test(b.below), b.tip === b.below], [['', ''], 'no reading yet', true, true])
     await p.locator('#stage').screenshot({ path: `${T}/s-17-no-reading-${theme}-${hour}.png`, clip: undefined })
@@ -459,14 +504,14 @@ function office(repo = 'shop-app') {
     await covered(p, where)
     await shot(p, `15-work-${theme}-${hour}`)
     // How well the names stand out: their colour against what lies behind them, the words themselves taken away.
-    const words = await p.evaluate(() => [...document.querySelectorAll('.desk .label, .floor .sign, .floor .chalk, .fig .name')].filter(n => n.textContent && getComputedStyle(n).display !== 'none').map(n => {
+    const words = await p.evaluate(() => [...document.querySelectorAll('.desk .label, .counter .label, .floor .sign, .floor .chalk, .fig .name')].filter(n => n.textContent && getComputedStyle(n).display !== 'none').map(n => {
       const range = document.createRange()
       range.selectNodeContents(n)
       const r = range.getBoundingClientRect()
       const s = getComputedStyle(n)
       return r.width && { text: n.textContent, colour: n.namespaceURI.endsWith('svg') ? s.fill : s.color, x: r.x + scrollX, y: r.y + scrollY, w: r.width, h: r.height }
     }).filter(Boolean))
-    const hidden = await p.addStyleTag({ content: '.desk .label, .fig .name { color: transparent !important } .floor .sign, .floor .chalk { fill: transparent !important }' })
+    const hidden = await p.addStyleTag({ content: '.desk .label, .counter .label, .fig .name { color: transparent !important } .floor .sign, .floor .chalk { fill: transparent !important }' })
     const bare = (await p.screenshot({ fullPage: true })).toString('base64')
     await hidden.evaluate(n => n.remove())
     const poor = await p.evaluate(async ({ bare, words }) => {
@@ -542,7 +587,18 @@ function office(repo = 'shop-app') {
     try {
       read = JSON.parse(fs.readFileSync(process.env.USERPROFILE + '/.claude/usage-meter/latest.json', 'utf8'))
     } catch {}
-    await send(p, buildOffice({ ...reader.snapshot({ pick: repo.key }), manager: new Manager({ dir: `${T}/no-calls` }).look(reader.everyone(), { limit: 0 }), limits: wallBoard(read && { windows: pickWindows(read, undefined), fileAt: read.at }) }, {}))
+    // As in the tab: the first picture from the end of the records, then today's earlier part, read back a piece at a time.
+    const memory = {}
+    const jobs = { first: 0, then: 0 }
+    let looks = 0
+    for (const k of ['first', 'then']) {
+      const snap = reader.snapshot({ pick: repo.key })
+      jobs[k] = Object.values(snap.doneToday).reduce((sum, n) => sum + n, 0)
+      await send(p, buildOffice({ ...snap, manager: new Manager({ dir: `${T}/no-calls` }).look(reader.everyone(), { limit: 0 }), limits: wallBoard(read && { windows: pickWindows(read, undefined), fileAt: read.at }) }, memory))
+      while (k === 'first' && ++looks < 500 && reader.catchUp());
+    }
+    console.log(`note: jobs finished today in ${repo.label}: ${jobs.first} at the first picture, ${jobs.then} after ${looks} look(s) back`)
+    check(jobs.then >= jobs.first && looks < 500, `the read back ends and takes no folder away: ${JSON.stringify({ ...jobs, looks })}`)
     await p.waitForTimeout(400)
     same('everyone has a phone', (await see(p)).without, 0)
     await shot(p, `real-${theme}-${repo.label.replace(/[^\w-]/g, '')}`)

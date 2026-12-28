@@ -18,7 +18,8 @@
   const HR_WALL = 24
   const GATE_X = 36
   const COUNTER = 104 // from the cafeteria's right wall to the left end of its counter, where the machine stands
-  const MANAGER = 46 // what the corridor gains in height for the manager and the speech bubble
+  const MANAGER = 56 // what the corridor gains in height for the manager's counter and the speech bubble
+  const BUBBLE = 72 // three lines and the time
   const BOARD = 132 // the board with the limits on the meeting room's wall: two bars with their numbers
 
   /**
@@ -92,11 +93,13 @@
     rooms.work = { x: 0, y: high, w: width, h: height - high }
     rooms.hr = { x: hrX, y: last - 76, w: width - hrX, h: height - last + 76 }
     spots.payroll = [{ place: 'payroll', x: Math.round((hrX + 3 + width - 6) / 2), y: last + 24, row: last, aisle, room: 104 }]
-    // The manager stands at the end of the corridor, under the wall; the bubble reaches back as far as the meeting room's lines.
+    // The manager sits behind a counter at the end of the corridor, under the wall. The bubble is as big as its words (fitting): `clear` wide it leaves
+    // the meeting room's doorway free, and at most it reaches back as far as that room's lines.
     if (model.manager) {
-      const x = width - 36
-      const w = clamp(x - 34 - rooms.meeting.x - 40, 240, 460)
-      spots.manager = [{ place: 'manager', x, y: high + 86, room: 60, bubble: { x: x - 34 - w, y: high + 26, w, h: 68 } }]
+      const x = width - 50
+      const right = x - 46
+      const w = clamp(right - rooms.meeting.x - 40, 240, 460)
+      spots.manager = [{ place: 'manager', x, y: high + 82, room: 84, bubble: { x: right - w, y: high + 26, w, h: BUBBLE, clear: Math.max(0, right - rooms.meeting.door.x - 28) } }]
     }
     const machine = { place: 'cafe', x: rooms.cafe.x + rooms.cafe.w - COUNTER - 8, y: 78, room: 40 }
     // On the back wall: the board at the right end of the meeting room, and as many windows as fit between it and the room's sign, a little closer
@@ -140,7 +143,7 @@
     const out = s => {
       if (below(s)) return [{ x: s.aisle, y: s.y }, { x: s.aisle, y: low ? plan.bottom : plan.corridor }]
       if (s.place === 'gate') return low ? [] : [{ x: s.x, y: plan.corridor }]
-      if (s.place === 'manager') return [{ x: s.x, y: plan.corridor }]
+      if (s.place === 'manager') return [{ x: s.x - 56, y: s.y }, { x: s.x - 56, y: plan.corridor }] // round the counter
       const room = plan.rooms[s.place]
       const { door } = room
       const hall = room.h - 8
@@ -246,6 +249,14 @@
     return `${Math.floor(min / 1440)} days`
   }
 
+  /** The time to a reset as the status bar writes it: until() of format.js, which the page cannot load. A test holds the two together. */
+  function until(ms) {
+    const mins = Math.ceil(ms / 60_000)
+    if (mins < 60) return `${mins}m`
+    const hours = Math.floor(mins / 60)
+    return hours < 24 ? `${hours}h${String(mins % 60).padStart(2, '0')}m` : `${Math.floor(hours / 24)}d${hours % 24}h`
+  }
+
   /** One thing the manager knows without asking Claude. */
   function factWords({ kind, repo, who, needs, task, since }, now) {
     if (kind === 'waits') return `${repo}: “${who}” waits for ${needs === 'you' ? 'you' : `${needs} from you`}.`
@@ -261,16 +272,35 @@
   }
 
   /**
+   * How wide the words of the bubble are to be, given how many lines they take at a width: as narrow as they get without another line where they fit
+   * into `clear` in three lines, or else as narrow as three lines allow, up to `most`.
+   */
+  function fitting(lines, clear, most) {
+    const beside = clear > 0 && lines(clear) <= 3
+    let high = beside ? clear : most
+    const n = beside ? lines(high) : 3
+    if (lines(high) > n) return high
+    let low = 0 // too narrow
+    while (high - low > 1) {
+      const mid = (low + high) >> 1
+      if (lines(mid) > n) low = mid
+      else high = mid
+    }
+    return high
+  }
+
+  /**
    * The wall board in the meeting room: the 5-hour and the weekly limit, each as a share of its bar with its number, and all of it
-   * in words. A limit whose reset has passed since the reading is empty, as the status bar shows it.
+   * in words. A limit whose reset has passed since the reading is empty, as the status bar shows it. From 80% on the time to the reset stands
+   * beside the number, as there; from 90% on the row is dark (`high`). The bars stay blue: red, green and amber mean a state in this picture.
    */
   function board(limits, now) {
     if (!limits) return { bars: [], words: 'No reading of your limits yet: the status bar gets one with Claude\'s next reply.' }
     const one = (key, label, name, w) => {
-      if (!w) return { bar: { key, label, share: 0, text: '–' }, words: `${name} not read.` }
+      if (!w) return { bar: { key, label, share: 0, text: '–', high: false }, words: `${name} not read.` }
       const left = Date.parse(w.resetsAt ?? '') - now
       const percent = left <= 0 ? 0 : Math.max(0, Math.round(Number(w.percent) || 0))
-      return { bar: { key, label, share: Math.min(1, percent / 100), text: `${percent}%` }, words: `${name} ${percent}% used${left <= 0 ? ': it has reset since' : left > 0 ? `, resets in ${span(left)}` : ''}.` }
+      return { bar: { key, label, share: Math.min(1, percent / 100), text: `${percent}%${percent >= 80 && left > 0 ? ` ↻${until(left)}` : ''}`, high: percent >= 90 }, words: `${name} ${percent}% used${left <= 0 ? ': it has reset since' : left > 0 ? `, resets in ${span(left)}` : ''}.` }
     }
     const rows = [one('five', '5h', '5-hour', limits.five), one('week', '7d', 'Weekly', limits.week)]
     const read = limits.at ? `, read ${now - limits.at < 60_000 ? 'just now' : `${span(now - limits.at)} ago`}` : ''
@@ -302,7 +332,7 @@
     }
   }
 
-  if (typeof module !== 'undefined') module.exports = { act, asked, board, daylight, doing, doneWords, facing, factWords, finished, floorKey, inLine, inTheDark, layout, legAt, line, move, pile, route, saying, span, spotOf, wire }
+  if (typeof module !== 'undefined') module.exports = { act, asked, board, daylight, doing, doneWords, facing, factWords, finished, fitting, floorKey, inLine, inTheDark, layout, legAt, line, move, pile, route, saying, span, spotOf, wire }
   if (typeof document === 'undefined') return
 
   // ---- drawing -----------------------------------------------------------
@@ -311,6 +341,7 @@
   const SPEED = 230 // pixels a second
   const JOY = 2000 // the owner: two seconds
   const BREW = 2600 // a cup of coffee at the machine
+  const LINE = 15 // a line in the manager's bubble, as in office.css
   const STATES = { working: 'working', idle: 'idle', waiting: 'waiting for you' }
   const still = matchMedia('(prefers-reduced-motion: reduce)')
   const $ = id => document.getElementById(id)
@@ -523,7 +554,7 @@
     // drawn again only when it changes shape. Over the dark of the evening, like the signs: it is there to be read.
     {
       const b = plan.wall.board
-      const bar = (key, label, y) => svg('g', { class: `b-row ${key}` }, svg('text', { class: 'chalk', x: b.x + 5, y: y + 6.6 }, label), svg('rect', { class: 'b-rail', x: b.x + 22, y, width: b.w - 56, height: 6, rx: 3 }),
+      const bar = (key, label, y) => svg('g', { class: `b-row ${key}` }, svg('rect', { class: 'b-band', x: b.x + 1, y: y - 1.5, width: b.w - 2, height: 9.2, rx: 1.5 }), svg('text', { class: 'chalk', x: b.x + 5, y: y + 6.6 }, label), svg('rect', { class: 'b-rail', x: b.x + 22, y, width: b.w - 56, height: 6, rx: 3 }),
         svg('rect', { class: 'b-used', x: b.x + 22, y, width: 0, height: 6, rx: 3 }), svg('text', { class: 'chalk b-num', x: b.x + b.w - 4, y: y + 6.6, 'text-anchor': 'end' }))
       signs.push(svg('g', { class: 'board' }, svg('title', {}), svg('rect', { class: 'frame', x: b.x - 2, y: b.y - 2, width: b.w + 4, height: b.h + 4, rx: 2 }), ...lit('o-top', 'rect', { x: b.x, y: b.y, width: b.w, height: b.h, rx: 1 }, { fill: '#f3f5f8' }),
         svg('rect', { class: 'dusk', x: b.x, y: b.y, width: b.w, height: b.h, rx: 1 }), bar('five', '5h', b.y + 3), bar('week', '7d', b.y + 12), svg('text', { class: 'chalk b-none', x: b.x + b.w / 2, y: b.y + 14, 'text-anchor': 'middle' }, 'no reading yet')))
@@ -586,8 +617,8 @@
     put(svg('path', { d: `M${hr.x} ${door + 3}l-13 9v42l13-9z`, fill: 'url(#o-glass)', 'fill-opacity': 0.75 }), svg('path', { class: 'doorframe', d: `M${hr.x} ${door + 3}l-13 9v42l13-9z` }))
 
     // Chairs: whoever sits down covers most of theirs.
-    for (const s of [...plan.desks, ...plan.spots.ceo, ...plan.spots.payroll]) {
-      const cls = s.place === 'desk' ? 'chair' : 'chair fine'
+    for (const s of [...plan.desks, ...plan.spots.ceo, ...plan.spots.payroll, ...(plan.spots.manager ?? [])]) {
+      const cls = s.place === 'desk' || s.place === 'manager' ? 'chair' : 'chair fine'
       put(svg('ellipse', { cx: s.x, cy: s.y - 2, rx: 20, ry: 5.5, fill: 'url(#o-drop)' }), svg('rect', { class: 'pole-fill', x: s.x - 2, y: s.y - 16, width: 4, height: 12 }), lit('o-body', 'rect', { x: s.x - 17, y: s.y - 42, width: 34, height: 28, rx: 8 }, { class: cls }), lit('o-top', 'rect', { x: s.x - 15, y: s.y - 18, width: 30, height: 7, rx: 3.5 }, { class: cls }))
     }
 
@@ -614,10 +645,7 @@
     put(lit('o-top', 'rect', { x: gate.x - 20, y: height - 19, width: 40, height: 12, rx: 2 }, { class: 'mat' }),
       svg('path', { d: `M${gate.x + 27} ${height - 4}l-13-15v-44l13 9z`, fill: 'url(#o-glass)', 'fill-opacity': 0.75 }), svg('path', { class: 'doorframe', d: `M${gate.x + 27} ${height - 4}l-13-15v-44l13 9z` }))
     text('sign', gate.x + 40, height - 26, 'Gate')
-    if (plan.spots.manager) {
-      const [{ x, y }] = plan.spots.manager
-      put(svg('ellipse', { cx: x, cy: y - 1, rx: 27, ry: 7, class: 'rug' }), svg('ellipse', { cx: x, cy: y - 1, rx: 23, ry: 5.5, class: 'rug line' }))
-    } else put(plant(width - 26, plan.corridor + 4))
+    if (!plan.spots.manager) put(plant(width - 26, plan.corridor + 4))
     if (model.hidden > 0) text('more', cafe.x + cafe.w - 46, cafe.h - 10, `and ${model.hidden} more, idle`, 'end')
 
     // Evening: the office lies in the dark, but for a light over everyone at work and in each room that is in use.
@@ -710,6 +738,24 @@
     return node
   }
 
+  /** The manager's counter: stone on steel and no screen, so that nobody takes it for a CEO's desk or an agent's. The name is the plate on its front. */
+  function counter(spot) {
+    const node = el('div', { class: 'counter' },
+      svg('svg', { viewBox: '0 0 88 46', width: 88, height: 46, 'aria-hidden': 'true' },
+        svg('ellipse', { cx: 44, cy: 41.5, rx: 45, ry: 5.5, fill: 'url(#o-drop)' }),
+        ...lit('o-front', 'path', { d: 'M4 12h80v26a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z' }, { class: 'steel' }),
+        svg('path', { d: 'M4 13h80v2.5H4z', fill: K, 'fill-opacity': 0.22 }),
+        ...lit('o-top', 'path', { d: 'M7 3h74l6 7.5v2.5H1v-2.5z' }, { class: 'stone' }),
+        // On it: the clipboard, a pen, and a bell.
+        svg('path', { d: 'M12 4.6h17l-1.6 6H9.4z', fill: '#8a5a33' }), svg('path', { d: 'M13.6 5.4h13.6l-1.2 4.4H11.6z', fill: '#f6f7f9' }), svg('path', { d: 'M15 6.8h9.6m-10.2 1.6h7.4', stroke: '#8b97a8', 'stroke-width': 0.8 }), svg('path', { d: 'M32.5 10l5-4.6', stroke: '#2f5f8f', 'stroke-width': 1.3, 'stroke-linecap': 'round' }),
+        svg('ellipse', { cx: 70, cy: 9.4, rx: 6.4, ry: 1.7, fill: '#59636f' }), ...lit('o-ball', 'path', { d: 'M64.8 8.8a5.2 5.2 0 0 1 10.4 0z' }, { fill: '#cdd2d9' }), svg('circle', { cx: 70, cy: 3.2, r: 1, fill: '#59636f' })),
+      el('span', { class: 'label' }, 'Manager'))
+    node.style.left = `${spot.x}px`
+    node.style.top = `${spot.y - 23}px`
+    node.style.zIndex = Math.round(spot.y) + 1
+    return node
+  }
+
   let model
   let plan
   let shape // what the furniture was last drawn for
@@ -796,6 +842,7 @@
       p.node.classList.remove('walking')
       p.node.style.zIndex = Math.round(end.y)
       if (done) return done()
+      p.node.classList.remove('break')
       talks()
       stations()
       paid(p)
@@ -826,7 +873,7 @@
     people.delete(key)
     leaveLine(p)
     serve(p, false)
-    p.node.classList.remove('talking')
+    p.node.classList.remove('talking', 'break')
     walk(p, [...route(plan, p.spot, plan.gate), plan.outside], () => p.node.remove())
   }
 
@@ -912,10 +959,10 @@
       add($('links'), { width: plan.width, height: plan.height }, [])
       stage.querySelector('.floor')?.remove()
       stage.prepend(furniture(plan, model))
-      for (const d of stage.querySelectorAll('.desk')) d.remove()
+      for (const d of stage.querySelectorAll('.desk, .counter')) d.remove()
       deskNodes = plan.desks.map((s, i) => stage.appendChild(desk(s, '', THINGS[(hash(model.plates[i] || `${s.x}:${s.y}`) >>> 3) % THINGS.length])))
       seats = new Map([...plan.spots.ceo.map((s, i) => [`ceo:${i}`, desk(s, 'boss', THINGS[3])]), ['payroll:0', desk(plan.spots.payroll[0], 'boss', cashbox)]])
-      stage.append(...seats.values())
+      stage.append(...seats.values(), ...(plan.spots.manager ?? []).map(counter))
     }
 
     const seen = new Set()
@@ -949,6 +996,9 @@
           turn(p)
           put(p, spot)
         }
+        // On the way to the coffee machine and back to the desk nobody shows a name: they lay over each other. The desk keeps it.
+        const forCoffee = how === 'walk' ? f.place === 'cafe' || (p.f.place === 'cafe' && f.place === 'desk') : p.node.classList.contains('break')
+        if (how !== 'stay') p.node.classList.toggle('break', !!p.walk && forCoffee)
       }
       p.spot = spot
       p.f = f
@@ -988,10 +1038,17 @@
     if (!g) return
     g.querySelector('title').textContent = words
     g.classList.toggle('blank', !bars.length)
-    for (const { key, share, text } of bars) {
-      const row = g.querySelector(`.b-row.${key}`)
-      row.querySelector('.b-used').setAttribute('width', share ? Math.max(3, share * row.querySelector('.b-rail').getAttribute('width')).toFixed(1) : 0)
+    const rows = bars.map(b => ({ ...b, row: g.querySelector(`.b-row.${b.key}`) }))
+    for (const { row, text, high } of rows) {
+      row.classList.toggle('high', high)
       row.querySelector('.b-num').textContent = text
+    }
+    // Both bars give way to the longer of the two numbers: they are read against each other, so they are equally long.
+    const { w } = plan.wall.board
+    const rail = Math.round(Math.min(w - 56, w - 31 - Math.max(0, ...rows.map(r => r.row.querySelector('.b-num').getComputedTextLength()))))
+    for (const { row, share } of rows) {
+      row.querySelector('.b-rail').setAttribute('width', rail)
+      row.querySelector('.b-used').setAttribute('width', share ? Math.max(3, share * rail).toFixed(1) : 0)
     }
   }
 
@@ -1005,9 +1062,21 @@
     bubble ??= $('stage').appendChild(el('div', { class: 'say', 'aria-hidden': 'true' }, el('span', { class: 'words' }), el('span', { class: 'when' })))
     const now = Date.now()
     const { text, when } = saying(m, now)
-    Object.assign(bubble.style, { left: `${box.x}px`, top: `${box.y}px`, width: `${box.w}px`, maxHeight: `${box.h}px` })
+    Object.assign(bubble.style, { right: `${plan.width - box.x - box.w}px`, top: `${box.y}px`, maxWidth: `${box.w}px`, maxHeight: `${box.h}px` })
     bubble.classList.toggle('urgent', m.facts.length > 0)
-    bubble.querySelector('.words').textContent = text
+    const words = bubble.querySelector('.words')
+    words.textContent = text
+    // The page itself is asked how the words break, once for each text and size.
+    const fits = JSON.stringify([text, box])
+    if (bubble.dataset.fits !== fits) {
+      bubble.dataset.fits = fits
+      const lines = w => {
+        words.style.width = `${w}px`
+        return Math.round(words.scrollHeight / LINE)
+      }
+      const edge = bubble.offsetWidth - bubble.clientWidth + 20 // the frame and the space to its left and right
+      words.style.width = `${fitting(lines, box.clear - edge, box.w - edge)}px`
+    }
     bubble.querySelector('.when').textContent = m.calling ? 'asking Claude…' : when
     bubble.title = text
     $('facts').replaceChildren(...m.facts.map(f => el('li', {}, factWords(f, now))))

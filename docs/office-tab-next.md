@@ -10,6 +10,7 @@ owner's word; they are not pushed and not installed. A push needs the owner's wo
   beside other calls. An earlier count of one repository had said 5.1 at most: too few to set a limit by.
 - A tab's transcript records how a background agent ended: a `user` record with `<task-notification>`, `<task-id>` (the
   agent's id) and `<status>`. Seen for 42 agents: 40 `completed`, 2 `failed`. A status for an agent stopped by hand was not seen.
+  **Corrected on 27 Dec 2026:** that is one copy of the notice, and the rare one. Every end is a `queue-operation` record (`enqueue`) first: see the design, "A folder for each finished job".
 - One repository has 15 agents of its own since 26 Dec 2026. Before that its 152 helpers by job label (a rough word match): 82 review or check,
   52 build, 8 fix, 3 expert, 7 other.
 - Gemini: conversations are SQLite files, `~/.gemini/antigravity*/conversations/*.db`. Tables not looked at. Newest write in the
@@ -103,6 +104,72 @@ In this order, each with its test first, and a picture shown to the owner before
   folder afterwards. To count each piece, the tab's record of every end would have to be kept per agent (`tells()` keeps the last one). Not built; the owner has not been asked.
 - The owner has not yet said anything about the four pictures. Claude's calls that stand until the owner says otherwise: the pile in the place of the cup, blue bars at any level, glass at
   0.42 (0.52 in a light theme), shadows as soft as they are now.
+
+**The owner's answers, 27 Dec 2026 (decided, not built):**
+- The board: blue stays. From 80% the time to the reset stands beside the number, as in the status bar; from 90% the row is dark with white text. No red, green or amber. The owner
+  saw this beside amber and red bars and beside the board as it is, at 94% and 82%, in both themes.
+- The folders count every finished job, not every agent. Measured on this computer, 14 days of tab records (126 files, 2.4 GB): 47 agents ended 73 times, 10 of them more than once, one
+  six times. Of 66 ends recorded as completed, a folder per agent shows 43. The owner chose: keep every end per agent, and read today's part of each open tab's record once when the
+  window opens, so the count is right after a reload too. Of those 66 ends 14 lay in the last 128 KB of the tab's record, 17 in the last 1 MB, 23 in the last 8 MB, and `tells()` reads
+  the last 256 KB when a window opens: so read backwards until a time stamp before midnight, with a limit, after the first picture. Measure how many MB that is before building it.
+  **These numbers were too small** (found while building step 5): they counted `user` records only. The same 14 days hold 872 finished jobs of 584 agents; a folder per agent shows 584.
+- Names: nobody shows a name on the way to the coffee machine or back; the desk keeps it. Measured with a throwaway scene at 700, 960 and 1240 px: names lay over each other for up to
+  2.2 s, on the walk and at the door, not in the line, where names are hidden since 0.10.0. With the names hidden on both walks no two names met.
+- The pile in the place of the cup, the glass at 0.42 and 0.52, and the shadows stay as they are.
+- No push yet.
+- New, the same day: the manager's bubble is wider than its words and lies under the meeting room's doorway (the same in 0.10.0, which the owner's editors run). It is to be as small
+  as its words need. Show a picture before and after.
+- New, the same day: HR's room is to have a head of HR and two people, one for the salaries and one for skills. Not designed. The second may show only what files prove.
+- New, the same day, while 0.13.0 was being built: "let manager also sit somewhere". Not designed: a seat moves the bubble too, so it is sketched with the bubble (step 2) and shown before
+  it is built. The seat must not look like a second CEO, and the manager stays in no count.
+
+- Seen on 27 Dec 2026, before it was looked into: `coffee` at HOUR=22 was not stable. Alone with `SLOW=6` it failed once and passed once ("walks up with the face to us" for three people, and
+  "only 3 pictures of someone walking up"), with other programs holding the computer at 82 to 99%; by day it passed. Side by side it failed 2 of 6 night runs.
+
+**0.13.0, step 1, done on 27 Dec 2026 (not committed): why `coffee` failed at night. It was the check, not the walk; the walk is untouched. Only `coffee` was run for it: the page did not
+change. The round of all seven scenes by day and at HOUR=22 is due with step 2.**
+- The check read each picture before the page had turned anyone in it (its callback is older than the page's, so it runs first): where a figure is now, with the side it showed one picture
+  earlier. Every corner into a way up therefore cost one picture. A guard was to leave corners out, but it went by which way the frames four before and three after moved, and while someone
+  walks sideways the bob of the walk (2 px) decides that at random. It let 60 ms pass, and one picture of a slowed page takes longer. "Only 3 pictures of someone walking up" was the same
+  complaint: the count stopped at a figure's first complaint.
+- The hour was not shown to matter, and "every second run" was not seen again. 0.12.0 with the old check, slowed 6 times, 16 runs in turn while the computer was 88 to 98% busy: 2 of 8 failed at
+  night, 0 of 8 by day, which chance alone can do; the frames took the same time by day and by night (medians 23 and 23 to 24 ms). What it follows is how slow the page is: slowed 3 times,
+  0 of 3 at night; slowed 12 times, 6 of 7 by day and 1 of 4 at night (those four lost their details to a mistake in the series script, and the two were not run in turn: nothing is
+  drawn from the difference). The scene's dark page is at 22:00 always, so the day run has a night page too.
+- In every frame the old check complained about, the page's own thread had drawn the right side in that picture (a stamp on every turn told which side went with which frame).
+- `tools/walk-check.js` judges now (11 tests in `office/walk-check.test.js`, 204 in all): a step counts only between two steps that go the same way, so both of its ends lie on one leg, and then
+  no wrong side is let pass at all. How far someone got is measured against the time a picture stands for (`document.timeline.currentTime`), not against when the tool read it: slowed 12 times,
+  two pictures 135 ms apart were read 13 ms apart, and 31 px looked like a jump. The proof is the same frames judged twice: of ten saved runs, the four pages slowed 12 times fail the old
+  rule and pass the new one, the six of 0.10.0 slowed 6 times fail the new one, the rest pass both. Live runs after that (0.12.0 at night: slowed 6 times 0 of 5 complain, 12 times 0 of 3;
+  by day 0 of 1) add little: at 2 in 8 the old check would have passed five in a row one time in four.
+- `up > 20` is still a count of frames: 112 to 118 steps up were judged when slowed 6 times, 12 to 27 when slowed 12 times, where it can say "too few to judge".
+- It still catches the fault it is for. 0.10.0 (`git worktree add <folder> 5dfb357`, the tool of this folder with that folder as its first argument), slowed 6 times: 1 to 4 wrong pictures a
+  page; the old check complained in 3 of 4 runs (3 of 6 pages), the new one in 3 of 3 (6 of 6 pages). Not slowed, neither complains about either version.
+- Still so, and not seen by this tool: on a slow computer a turn waits for the next picture the page draws (67 to 89 ms in the runs that failed). The tool reads what the page's own thread
+  drew; whether the walk itself is moved between two such pictures by the browser was not looked into.
+- A background run of the scenes dies with the Claude session: run series in the foreground, under ten minutes each.
+
+**0.13.0, steps 2 to 5, done on 27 Dec 2026 (not committed, not pushed, not installed).** How each works is in the design. 213 unit tests pass; the seven scenes by day and at HOUR=22 and
+`coffee` with SLOW=6 alone pass with all five steps in place. In two rounds `calls` by day lost its first picture to the browser ("Unable to capture screenshot"); 0.12.0's page did too, 1 run
+of 5, so `shot()` in `tools/office-look.js` asks once more and says so. Each picture was
+sent to the owner, who asked not to be waited for ("do not stop anymore, do in one tab") and has not said anything about them yet.
+- 2, the bubble and the seat: with the calm words the bubble was 244, 404 and 460 px wide on a page of 700, 960 and 1240 px, and is 119, 119 and 163 px now. The counter is Claude's call.
+- 3, the board: as the owner picked it. Its tests were written together with the code, so they were not seen to fail first.
+- 4, no names on the way to the coffee: the class `break`, on both walks; in the cafeteria the name shows. The new check failed for all 12 walks before the change.
+- 5, folders: a real busy day of the owner's went from 46 folders to 105. The plan had been to keep the `user` records' ends; they hold 43 of 584 agents, so it was dropped.
+- Between about 19:07 and 20:30 the scenes failed with timeouts, 0.12.0 as well, and a round took 10 to 12.5 minutes instead of 100 s. The processor ran at 72% of its base clock then, and at
+  155 to 190% when a round took 101 s again. So the likely cause is the laptop holding its clock down (heat or power), not the page. Look at `\Processor Information(_Total)\% Processor
+  Performance` before looking for a fault in a scene: under 100 is a bad time to measure.
+- 0.13.0 is packed (`claude-usage-meter-0.13.0.vsix`) and passes `tools/office-ide.js` in throwaway profiles of both editors; not installed in the owner's. The first package held 69 files of
+  `.remember/`, a plugin's private session notes: `.vscodeignore` named no dot folders. It leaves them all out now and the package holds the same files as 0.12.0. Read the list `vsce` prints.
+- `plan/monitor.test.js` ("a worker that really crashes") waits a fixed 500 ms and failed in three runs in that time; alone it passes. Not touched.
+**HR's room with three people: sketched on 27 Dec 2026, shown to the owner, not built. It waits for the owner's pick.** Drawn in a copy of `media/` outside the repository.
+- A, side by side, 322 px wide (132 today): Claude's pick, because every face, plate and dot is free. Of 700 cases (560 to 1240 px wide, 5 to 24 desks) 170 need one more row of desks.
+- B, the head behind the two, 226 px wide and the office 34 px higher: 85 of 700 need one more row, but the head's desk is half covered.
+- Salaries is today's HR. The head is green while either of the two is. Skills shows only what files prove: a shelf with a book for each skill in the repository's `.claude/skills` and their
+  number; green when a skill file was just added or changed, or an open tab just loaded a skill. All three are in no count, use no tokens and change nothing.
+- What there is to show, measured the same day: 14 of 26 repositories have skills of their own (1 to 34), and the tabs of 14 days loaded a skill 202 times, 44 different ones.
+
 1. **The limits on the wall board.** The board in the meeting room (`furniture()` in `media/office.js`; two meaningless lines today) shows the 5-hour and the weekly limit as two bars with their
    numbers, from `~/.claude/usage-meter/latest.json`, which the status bar already reads: reuse that reading, add no second one. The board is 82 by 21 px and the wall 32 px high, so it grows
    sideways. The numbers stand in words below the picture and in the board's tooltip too. No red, green or amber for the bars: those three mean a state here. Without a reading the board says so.

@@ -71,6 +71,12 @@
 .chalk { fill: #1c2027; font-size: 9px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .b-rail { fill: #cdd3dc; }
 .b-used { fill: #3f6fb8; }
+/* From 90% on the row is dark with white text: seen from across the room, and still no colour that means a state. */
+.b-band { display: none; fill: #1c2433; }
+.b-row.high .b-band { display: block; }
+.b-row.high .chalk { fill: #fff; }
+.b-row.high .b-rail { fill: #46536b; }
+.b-row.high .b-used { fill: #7fb0ff; }
 .board .dusk { fill: #060b22; fill-opacity: calc(var(--dark) * 0.2); }
 .b-none, .board.blank .b-row { display: none; }
 .board.blank .b-none { display: block; font-weight: 600; }
@@ -158,7 +164,7 @@
 .walking[data-way='left'] :is(.collar, .tie, .badge) { transform: translateX(-2px); }
 .walking[data-way='right'] :is(.collar, .tie, .badge) { transform: translateX(2px); }
 /* At the coffee machine: a hand on it while it pours. */
-.queueing .name, .brewing .handy, .pour { display: none; }
+.break .name, .queueing .name, .brewing .handy, .pour { display: none; }
 .brewing .arm.r { transform: rotate(-78deg); }
 .ready { fill: #e2574c; }
 .pouring .ready { fill: #4fd06a; }
@@ -199,9 +205,12 @@
 .say::after { left: calc(100% - 2px); border-left-color: #fdfdfb; }
 .say.urgent { border-color: var(--wait); }
 .say.urgent::before { border-left-color: var(--wait); }
-.say .words { overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.say .words { flex: none; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 .say .when { font-size: 10.5px; line-height: 12px; color: #5d6673; }
-.fig[data-kind='manager'] .arm.r { transform: rotate(-18deg); }
+/* The counter it sits behind, with the name on the front. The clipboard is in the hand only on the way. */
+.counter { position: absolute; transform: translateX(-50%); width: 88px; height: 46px; }
+.counter .label { position: absolute; left: 14px; right: 14px; top: 20px; border-radius: 2px; background: #2b3544; color: #fff; font-size: 11px; line-height: 15px; text-align: center; }
+.fig[data-kind='manager']:not(.walking) :is(.name, .clipboard) { display: none; }
 
 /* HR, and two seconds of joy for whoever has just been paid. */
 .fig[data-place='payroll'] .name { display: none; }

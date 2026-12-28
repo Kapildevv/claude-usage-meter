@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.13.0
+
+- **Office tab: a folder for each finished job, not for each agent.** An agent that is woken with more work gets another folder each time it finishes, and keeps
+  those it has while it works again. The count is right after a reload too: today's earlier part of each shown tab's record is read once, after the picture is out.
+- **Office tab: the manager has a seat**, behind a reception counter at the end of the corridor, and the speech bubble is only as big as its words. It used to
+  lie under the doorway of the meeting room.
+- **Office tab: the board warns near a limit.** From 80% the time to the reset stands beside the number, as in the status bar; from 90% the row is dark with white
+  text. The bars stay blue.
+- **Office tab: no names on the way to the coffee machine and back.** They lay over each other. The desk keeps the name.
+- **Fixed:** an agent whose end was recorded while its tab was busy could be shown wrongly: one that had failed as still working, and one that was woken
+  again as finished.
+- **Fixed:** the third line in the manager's bubble was cut in half.
+
 ## 0.12.0
 
 - **Office tab: your limits on the wall.** The board in the meeting room shows your 5-hour and your weekly limit as two bars with their numbers, as the status bar

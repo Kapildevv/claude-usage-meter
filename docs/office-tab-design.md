@@ -17,8 +17,8 @@ owner on 26 Dec 2026: one short question to Claude after a set of jobs (0.9.0, "
 | Place | Who |
 |---|---|
 | CEO office | one CEO for all open Claude tabs of the repository (owner, 26 Dec 2026: "I do not want more than one ceo at a time even if more than 1 tab is open"); raised hand and amber "!" when any of them waits for you, green dot when any works. The tabs are in its tooltip, those that wait also at the top of the page |
-| Cafeteria | up to four idle agents at a time, one going and one coming back each minute; for show, no data behind it. Whoever goes walks to the machine, waits in line, has a cup made (2.6 s) and takes it to their place (owner, 26 Dec 2026) |
-| Corridor | the office manager at its right end, with a speech bubble; in no count |
+| Cafeteria | up to four idle agents at a time, one going and one coming back each minute; for show, no data behind it. Whoever goes walks to the machine, waits in line, has a cup made (2.6 s) and takes it to their place (owner, 26 Dec 2026). Nobody shows a name on the way there or back (0.13.0): names lay over each other for up to 2.2 s, and the desk keeps the name |
+| Corridor | the office manager at its right end, seated behind a reception counter, with a speech bubble; in no count |
 | Meeting room | huddles only. The biggest room, a chair for everyone (owner, 26 Dec 2026); it grows for helpers and never shrinks, or everything below would jump. A huddle is: two or more jobs of one tab given within 2 s of each other, two or more reports within 2 s, or the look back on a set of jobs. The CEO joins, unless the tab that gave the jobs waits for the user |
 | HR | a small room in the corner at the bottom right, against two walls, in the place of the last desk (owner, 26 Dec 2026: "no one has to walk out for salary"; "attach it to a wall, so that there is more space for other agents"). After its report, or after the look back, an agent is called by HR for 7 s, is paid and shows two seconds of joy, once per finished job; only those being paid are happy. HR has four on the line at once; the others wait at their desk; a failed or stopped one is not paid. For show: HR is no agent and in no count |
 | Work stations | the repository's own agents (`.claude/agents/**/*.md`) at their own desks, working or idle; helpers take the lowest free one |
@@ -48,6 +48,10 @@ together. Measured on two real sets: 5,300 and 5,600 tokens, 3 s, the gaps right
 - only for a set that ended less than 15 minutes ago, only while the tab is visible; a failed call is counted and not repeated
 - `robot/sources.js` leaves sessions in that folder out, or the call would count as an open tab
 
+**The manager's seat and bubble** (0.13.0; owner, 27 Dec 2026: a smaller bubble, and "let manager also sit somewhere"). A reception counter of stone on steel with a clipboard, a pen, a
+bell and the plate "Manager": no screen and no desk, so it does not look like a second CEO. `fitting()` gives the bubble the narrowest width that needs no further line, clear of the meeting
+room's doorway where the words fit there in three lines. The words are measured once for each text and size.
+
 **The manager** (`office/manager.js`, 0.10.0). It looks at all repositories with an open tab, at most once a second. Told without tokens: a tab waits, an
 agent did not finish (its tab recorded a failure, or it vanished; not one that its tab or the owner stopped, or that ended with its tab), an agent
 silent for 10 minutes. Claude is asked when there is something new: one of these, or an agent at work beside another in the same repository. News is a matter
@@ -75,15 +79,26 @@ Whoever is in the dark is dimmed with a CSS filter. Processor time without a gra
 **The limits on the wall** (0.12.0; owner, 26 Dec 2026: "my 5-hour and weekly limits on the meeting room's wall board"). The status bar keeps what it drew last (`shown` in `extension.js`);
 `wallBoard()` in `format.js` picks the 5-hour and the weekly window from it, the panel puts them into the model, and `board()` in `media/office.js` makes two bars and one sentence.
 Nothing is read a second time. `limitsBoard()` fills the board in with the words, so also every 20 s: "read 3 min ago" stays true, and a limit whose reset has passed shows 0%. The board lies
-over the dark of the evening, like the signs. Its bars are blue at any level: red, green and amber mean a state here, so the board does not warn; the number does. Without a reading it says so.
+over the dark of the evening, like the signs. Its bars are blue at any level: red, green and amber mean a state here. Without a reading it says so.
+Near a limit (0.13.0; the owner's pick of three pictures): from 80% the time to the reset stands beside the number (`until()`, held to the status bar's words by a test), from 90% the row is
+dark with white text. Both bars give up the same length for it.
 Under about 600 px the picture scrolls sideways and the board is the first thing cut; the words below carry the numbers.
 
 **Folders** (0.12.0; owner: "a folder on the desk for each job its agent finished today"). `runs()` in `office/sources.js` counts, while it walks the records it walked anyway, each job that
 ended as done since this computer's midnight, by the agent's name (`doneToday`). The model gives each desk its number (`piles`) and the sum with those of agents that have no desk
 (`done`). `pile(n)`: five folders at most, from the sixth on the number beside them. The pile lies in the place of the cup, plant or lamp, which is hidden while there is one. A stopped or
-failed job is no folder, and neither is one of a tab that has been closed: the tooltip and the words say "in the open tabs". What is counted is an agent's record, not each piece of work on
-it: an agent that is given more work on the same record (woken with a message) is no folder while it works again, and one folder when it has finished, however often it was woken.
-Seen on 26 Dec 2026: a count of 26 fell to 25 when one agent was woken.
+failed job is no folder, and neither is one of a tab that has been closed: the tooltip and the words say "in the open tabs".
+
+**A folder for each finished job** (0.13.0; owner, 27 Dec 2026). Until 0.12.0 an agent's record was counted, so an agent woken five times was one folder, and none while it worked again.
+Claude Code writes one record into the tab's transcript for every end, at that moment: `queue-operation`, `enqueue`, with the `<task-notification>` in it. Measured on the tabs of
+14 days: 872 completed ends of 584 agents, none missing; in all 288 cases where an agent ended again it had worked in between; no agent's file was written more than 2 s after its last
+end. The same notice comes a second time when the tab reads it, as a `user` record (66) or as an attachment (805), and a third time when it leaves the queue: only the first counts.
+`parseTab()` keeps those times per agent (`jobs`). An agent that is done today without such a record is one folder.
+A long tab's day does not fit into the 256 KB read from its end. `tells()` notes what it did not read as a gap, and `catchUp()` reads the gaps of the tabs shown, backwards, in pieces of
+1 MB, for 40 ms a look or one piece, until a piece ends before midnight; 64 MB at most. The panel calls it after the picture is posted, so the first picture waits for nothing; while there
+is more it looks again after 150 ms, and the number grows meanwhile. Checked against a full read of all 127 tab records of 14 days, each on its last day: the same in all 127. Median 1.3 MB and one look, 95% under 36 MB and
+14 looks, the most 89 MB and 25 looks (a long line is read in part twice); the slowest look took 131 ms. That was while the
+laptop held its clock down; at full speed the longest day took 5 looks and under a second.
 
 **Glass walls** (0.12.0; owner: "glass walls for the three rooms"). Towards the corridor the CEO's room, the cafeteria and the meeting room have glass in a light frame, as HR's room has. Each
 room's floor goes on under its wall, so the glass is seen through; the scene `work` asks at every pane whether the room's own floor lies under it and no plaster. The upper wall, with the
@@ -99,6 +114,8 @@ differ by about 15%, so a cost under a tenth would not show. 0.12.0 as a whole a
 
 ## Working or not
 Measured with this rule on 1,087 agent records on 26 Dec 2026: 81 had no `finished` mark; it found 6 at work and 75 dead.
+How an agent ended is read from the notice Claude Code queues at that moment (0.13.0). Before, only the copy a tab reads as a message of its own was known: 43 of 584 agents. The others showed
+as done by their `finished` mark, but one that failed in a busy tab stayed green until it had been silent for long enough, and one woken before its tab had read the notice showed as done.
 An agent works when its tab's process is alive, it wrote something since that process started, it has not finished
 (or was woken after it), its tab did not record its end, it was not interrupted, and it either wrote in the last 5 minutes
 or is inside a tool call younger than 60 minutes (30 for a command: of 40,126 on this computer 37 were

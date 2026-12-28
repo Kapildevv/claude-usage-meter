@@ -2,7 +2,9 @@
 'use strict'
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { act, asked, board, daylight, doing, doneWords, facing, factWords, finished, floorKey, inLine, inTheDark, layout, legAt, line, move, pile, route, saying, span, spotOf, wire } = require('../media/office.js')
+const { act, asked, board, daylight, doing, doneWords, facing, factWords, finished, fitting, floorKey, inLine, inTheDark, layout, legAt, line, move, pile, route, saying, span, spotOf, wire } = require('../media/office.js')
+
+const status = require('../format.js')
 
 const figure = (key, place, seat, desk) => ({ key, place, seat, desk })
 const model = (over = {}) => ({ desks: 8, plates: Array(8).fill(''), seats: { ceo: 1, cafe: 4, meeting: 0 }, figures: [], ...over })
@@ -10,6 +12,8 @@ const inside = (p, r) => p.x > r.x && p.x < r.x + r.w && p.y > r.y && p.y < r.y 
 const HEAD_ROOM = 32 + 60 // the back wall, and the heads of those behind the table
 /** A standing figure with its name. */
 const standing = s => ({ l: s.x - 28, r: s.x + 28, t: s.y - 62, b: s.y + 18 })
+/** The manager's counter, with the name on its front. */
+const counter = s => ({ l: s.x - 44, r: s.x + 44, t: s.y - 22, b: s.y + 22 })
 const BIG = model({ desks: 24, seats: { ceo: 5, cafe: 24, meeting: 7 } })
 
 for (const width of [300, 560, 760, 900, 1240, 2400]) {
@@ -202,7 +206,7 @@ test('a call\'s line runs from phone to phone and crosses no face, no desk and n
       ...(s === hr ? [] : [{ what: 'name', l: s.x - (s.room - 8) / 2, r: s.x + (s.room - 8) / 2, t: s.y + 32, b: s.y + 62 }]),
     ])
     solid.push({ what: 'sign', l: plan.rooms.hr.x + 14, r: plan.rooms.hr.x + 32, t: plan.rooms.hr.y + 4, b: plan.rooms.hr.y + 18 }, { what: 'sign', l: 14, r: 96, t: plan.rooms.work.y + 30, b: plan.rooms.work.y + 46 })
-    for (const b of plan.spots.manager ? [standing(plan.spots.manager[0])] : []) solid.push({ what: 'manager', ...b })
+    for (const b of plan.spots.manager ? [standing(plan.spots.manager[0])] : []) solid.push({ what: 'manager', ...b }, { what: 'counter', ...counter(plan.spots.manager[0]) })
     const ends = [...plan.desks, hr, plan.spots.meeting[0], plan.spots.meeting[1]]
     for (const n of [1, 2, 3]) for (const a of ends) for (const b of ends) if (a !== b) {
       const way = line(plan, a, b, n)
@@ -236,7 +240,7 @@ test('a big team gets a back row, not a second table: the office stays low', () 
   assert.ok(plan.rooms.meeting.h <= 345, `${plan.rooms.meeting.h}`) // a second table made it 452
 })
 
-test('the manager stands at the end of the corridor, clear of everybody, with room for a bubble', () => {
+test('the manager sits behind a counter at the end of the corridor, clear of everybody, with room for a bubble', () => {
   const apart = (a, b, what) => assert.ok(a.r <= b.l || b.r <= a.l || a.b <= b.t || b.b <= a.t, `${what}: ${JSON.stringify([a, b])}`)
   for (const m of [model(), model({ desks: 12 }), BIG]) for (const width of [560, 640, 760, 900, 1000, 1240]) {
     const before = layout(m, width)
@@ -249,21 +253,62 @@ test('the manager stands at the end of the corridor, clear of everybody, with ro
     const body = standing(spot)
     const say = { l: bubble.x, r: bubble.x + bubble.w, t: bubble.y, b: bubble.y + bubble.h }
     const wall = plan.rooms.work.y + 20
-    for (const [what, b] of [['body', body], ['bubble', say]]) {
-      assert.ok(b.l > 100 && b.r < plan.width - 6 && b.t >= wall, `${what} at ${width}: ${JSON.stringify(b)}`) // right of the sign, under the wall
+    for (const [what, b] of [['body', body], ['counter', counter(spot)], ['bubble', say]]) {
+      assert.ok(b.l > 100 && b.r <= plan.width - 6 && b.t >= wall, `${what} at ${width}: ${JSON.stringify(b)}`) // right of the sign, under the wall
       for (const d of plan.desks) apart(b, { l: d.x - 24, r: d.x + 42, t: d.y - 84, b: d.y + 62 }, `${what} and a desk at ${width}`)
     }
+    // Whoever walks along the corridor has their feet below the counter.
+    assert.ok(counter(spot).b < plan.corridor, 'nobody walks through the counter')
     apart(body, say, 'body and bubble')
-    assert.ok(bubble.w >= 240 && bubble.h >= 60, JSON.stringify(bubble))
+    apart(counter(spot), say, 'counter and bubble')
+    assert.ok(bubble.w >= 200 && bubble.h >= 72, JSON.stringify(bubble)) // at most this wide; three lines and the time are 72 high
+    // As wide as `clear` it leaves the meeting room's doorway free: 24 to each side of its middle, and the post.
+    const { door } = plan.rooms.meeting
+    assert.ok(say.r - bubble.clear >= door.x + 28, `${width}: ${JSON.stringify([say, bubble.clear, door])}`)
+    if (width >= 860) assert.ok(bubble.clear >= 125, `${width}: only ${bubble.clear} beside the doorway`)
     if (width >= 900) assert.ok(say.l > plan.rooms.meeting.x + 30, 'the lines from the meeting room stay in sight')
   }
 })
 
-test('a manager who is switched off leaves by the gate', () => {
+test('the bubble is only as big as its words: beside the doorway where they fit there, or else as narrow as three lines allow', () => {
+  // Words of 6 px a letter, broken between words as the page breaks them.
+  const lines = text => width => {
+    let [n, x] = [1, 0]
+    for (const w of text.split(' ').map(t => t.length * 6)) {
+      if (x && x + 6 + w > width) [n, x] = [n + 1, w]
+      else x += (x ? 6 : 0) + w
+    }
+    return n
+  }
+  const calm = lines('Nobody waits for you, and no agent is silent or failed.') // 330 px in one line
+  for (const [clear, most] of [[120, 400], [180, 400], [340, 400]]) {
+    const w = fitting(calm, clear, most)
+    assert.ok(w <= clear, `${w} of ${clear}`)
+    assert.equal(calm(w), calm(clear), 'no more lines than it needs there')
+    assert.ok(calm(w - 1) > calm(w), `${w}: one pixel less would break the words anew`)
+  }
+  assert.equal(fitting(lines('All calm.'), 300, 400), 54)
+  // Too long for the place beside the doorway: three lines, and no wider than they need.
+  const long = lines('In shop-app two agents may be on the same job, the check of the sign-out. Ask one of them.')
+  const w = fitting(long, 130, 400)
+  assert.ok(w > 130 && long(w) === 3 && long(w - 1) === 4, String(w))
+  // No place there at all (a narrow window), and a text that three lines cannot hold: as wide as may be, the page cuts it.
+  assert.ok(calm(fitting(calm, 0, 240)) === 3)
+  assert.equal(fitting(lines('word '.repeat(90).trim()), 130, 400), 400)
+})
+
+test('a manager who is switched off leaves by the gate, round the counter', () => {
   const plan = layout(model({ manager: {} }), 900)
-  const way = route(plan, plan.spots.manager[0], plan.gate)
-  assert.deepEqual([way[0], way.at(-1)], [plan.spots.manager[0], plan.gate].map(({ x, y }) => ({ x, y })))
-  for (let i = 1; i < way.length; i++) assert.ok(way[i].x === way[i - 1].x || way[i].y === way[i - 1].y)
+  const [spot] = plan.spots.manager
+  const way = route(plan, spot, plan.gate)
+  assert.deepEqual([way[0], way.at(-1)], [spot, plan.gate].map(({ x, y }) => ({ x, y })))
+  const c = counter(spot)
+  for (let i = 1; i < way.length; i++) {
+    const [p, q] = [way[i - 1], way[i]]
+    assert.ok(q.x === p.x || q.y === p.y)
+    // From the chair sideways, then down beside it: the feet never cross the counter's front.
+    assert.ok(!(p.x === q.x && p.x > c.l && p.x < c.r && Math.max(p.y, q.y) > spot.y), `through the counter: ${JSON.stringify([p, q])}`)
+  }
   assert.ok(way.some(p => p.y === plan.corridor))
 })
 
@@ -366,25 +411,46 @@ test('the limits on the wall board: two bars with their numbers, and all of it i
   const now = Date.parse('2026-12-26T12:00:00Z')
   const limits = { five: { percent: 18, resetsAt: '2026-12-26T16:12:00Z' }, week: { percent: 77, resetsAt: '2026-12-29T14:00:00Z' }, at: now - 3 * 60_000 }
   assert.deepEqual(board(limits, now), {
-    bars: [{ key: 'five', label: '5h', share: 0.18, text: '18%' }, { key: 'week', label: '7d', share: 0.77, text: '77%' }],
+    bars: [{ key: 'five', label: '5h', share: 0.18, text: '18%', high: false }, { key: 'week', label: '7d', share: 0.77, text: '77%', high: false }],
     words: 'Your limits, read 3 min ago: 5-hour 18% used, resets in 4 h 12 min. Weekly 77% used, resets in 3 days.',
   })
   // A reset that has passed since the reading: empty, as the status bar shows it, and never the old number.
   const past = board({ ...limits, week: { percent: 77, resetsAt: '2026-12-26T11:30:00Z' } }, now)
-  assert.deepEqual(past.bars[1], { key: 'week', label: '7d', share: 0, text: '0%' })
+  assert.deepEqual(past.bars[1], { key: 'week', label: '7d', share: 0, text: '0%', high: false })
   assert.match(past.words, /Weekly 0% used: it has reset since\.$/)
   // Over the limit: the bar is full, the number is the real one. Fractions are rounded, nonsense is empty.
-  assert.deepEqual(board({ ...limits, five: { percent: 104.4 } }, now).bars[0], { key: 'five', label: '5h', share: 1, text: '104%' })
+  assert.deepEqual(board({ ...limits, five: { percent: 104.4 } }, now).bars[0], { key: 'five', label: '5h', share: 1, text: '104%', high: true })
   assert.match(board({ ...limits, five: { percent: 104.4 } }, now).words, /5-hour 104% used\. Weekly/)
-  assert.deepEqual(board({ ...limits, five: { percent: -3 } }, now).bars[0], { key: 'five', label: '5h', share: 0, text: '0%' })
+  assert.deepEqual(board({ ...limits, five: { percent: -3 } }, now).bars[0], { key: 'five', label: '5h', share: 0, text: '0%', high: false })
   // One of the two was not read: its row stays, and says so.
   const half = board({ week: limits.week, at: now - 20_000 }, now)
-  assert.deepEqual(half.bars[0], { key: 'five', label: '5h', share: 0, text: '–' })
+  assert.deepEqual(half.bars[0], { key: 'five', label: '5h', share: 0, text: '–', high: false })
   assert.equal(half.words, 'Your limits, read just now: 5-hour not read. Weekly 77% used, resets in 3 days.')
   // No reading at all: no bars, and the words say why.
   assert.deepEqual(board(undefined, now), { bars: [], words: 'No reading of your limits yet: the status bar gets one with Claude\'s next reply.' })
   // When it was read is not always known.
   assert.match(board({ five: limits.five, week: limits.week }, now).words, /^Your limits: 5-hour 18% used/)
+})
+
+test('near a limit the board says when it resets, from the same level and in the same words as the status bar; from 90% its row is dark', () => {
+  const now = Date.parse('2026-12-26T12:00:00Z')
+  const at = (percent, minutes) => {
+    const resetsAt = minutes === undefined ? undefined : new Date(now + minutes * 60_000).toISOString()
+    const [bar] = board({ five: { percent, resetsAt }, at: now }, now).bars
+    const bars = status.statusText([{ kind: 'five_hour', label: '5h', percentUsed: percent, resetsAt }], undefined, now)
+    assert.equal(`5h ${bar.text}`, bars, `the status bar says "${bars}"`)
+    return [bar.text, bar.high]
+  }
+  assert.deepEqual(at(79, 47), ['79%', false])
+  assert.deepEqual(at(80, 47), ['80% ↻47m', false])
+  assert.deepEqual(at(89, 125), ['89% ↻2h05m', false])
+  assert.deepEqual(at(90, 125), ['90% ↻2h05m', true])
+  assert.deepEqual(at(100, 3 * 1440 + 125), ['100% ↻3d2h', true])
+  assert.deepEqual([status.NEAR, status.BAD], [80, 90])
+  for (const m of [0.2, 1, 59, 59.5, 60, 61, 1439, 1440, 1500, 10_000]) at(95, m)
+  // It has reset since, or nobody knows when it will: no time.
+  assert.deepEqual(at(95, -1), ['0%', false])
+  assert.deepEqual(at(95, undefined), ['95%', true])
 })
 
 test('the pile on a desk: a folder for each job finished today, five at most, then the number', () => {

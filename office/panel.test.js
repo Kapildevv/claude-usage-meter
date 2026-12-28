@@ -62,7 +62,9 @@ test('the Office tab: opens, draws, and obeys only two words from its page', () 
   let reads = []
   let broken = false
   let everyone = 0
+  const back = []
   const reader = {
+    catchUp: () => void back.push(seen.posted.length),
     everyone: () => (everyone++, ['offices']),
     snapshot(opts) {
       reads.push(opts)
@@ -102,6 +104,7 @@ test('the Office tab: opens, draws, and obeys only two words from its page', () 
     assert.deepEqual([reads, seen.posted], [[], []])
 
     panel.say({ type: 'ready' })
+    assert.deepEqual(back, [1]) // the day's earlier part of the records: after the picture is out, not before
     assert.deepEqual(reads, [{ folders: ['C:\\work\\app'], pick: undefined }])
     assert.equal(seen.posted[0].type, 'office')
     assert.equal(seen.posted[0].model.figures[0].key, 'ceo')
@@ -135,8 +138,9 @@ test('the Office tab: opens, draws, and obeys only two words from its page', () 
     assert.equal(reads.length, before + 1)
     // Nothing new: nothing sent. The limits alone changed: sent. No reading: sent as none.
     const sent = seen.posted.length
+    const caught = back.length
     watched[0].look()
-    assert.equal(seen.posted.length, sent)
+    assert.deepEqual([seen.posted.length, back.length], [sent, caught + 1]) // read on all the same
     reading = { ...reading, five: { percent: 19, resetsAt: '2026-12-26T16:12:00Z' } }
     watched[0].look()
     assert.deepEqual([seen.posted.length, seen.posted.at(-1).model.limits.five.percent], [sent + 1, 19])
@@ -173,4 +177,40 @@ test('what a huddle and the manager may cost is the user\'s own setting: a repos
   assert.deepEqual(of('officeHuddlesPerDay'), ['application', 20, 0, 100])
   assert.deepEqual(of('officeManagerPerDay'), ['application', 60, 0, 200])
   assert.deepEqual(of('officeManager'), ['application', true, undefined, undefined])
+})
+
+test('while today\'s records are read back the tab looks again soon, and not once it is hidden or closed', t => {
+  const { vscode, seen } = fakeEditor()
+  const load = Module._load
+  Module._load = function (request, ...rest) {
+    return request === 'vscode' ? vscode : load.call(this, request, ...rest)
+  }
+  const context = { extensionUri: { path: '/ext' }, subscriptions: [] }
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let left = 3
+  let looks = 0
+  const reader = { everyone: () => [], snapshot: opts => (looks++, snapshot(opts.pick)), catchUp: () => left > 0 && left-- > 0 }
+  const quiet = { look: () => undefined }
+  delete require.cache[require.resolve('./panel.js')] // it holds the editor of the test before
+  try {
+    require('./panel.js').register(context, { reader, huddle: quiet, manager: quiet, follow: () => ({ close() {} }) })
+    seen.commands.get('claudeUsageMeter.showOffice')()
+    const panel = seen.panels[0]
+    panel.say({ type: 'ready' })
+    for (let i = 0; i < 20; i++) t.mock.timers.tick(200)
+    assert.equal(looks, 4) // the first, and one after each part that was read
+    left = 1
+    panel.say({ type: 'ready' })
+    panel.shift(false)
+    t.mock.timers.tick(2000)
+    assert.equal(looks, 5)
+    left = 1
+    panel.shift(true)
+    for (const d of context.subscriptions) d.dispose()
+    t.mock.timers.tick(2000)
+    assert.equal(looks, 6)
+  } finally {
+    Module._load = load
+    for (const d of context.subscriptions) d.dispose()
+  }
 })

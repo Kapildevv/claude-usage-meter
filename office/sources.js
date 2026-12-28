@@ -4,8 +4,9 @@
 //   ~/.claude/projects/<slug>/<session>/subagents/**    each agent's record: its small .meta.json, and the
 //                                                       last 128 KB of its transcript while it is unfinished
 // No prompt, command, file name or message text is in a snapshot, and so none on the page (story() is for huddle.js): only names, the short job labels Claude
-// Code keeps for its agents, tool names, times, and how many jobs each kind of agent finished today. The parent transcripts (over 100 MB at times) are never
-// read whole: 256 KB from the end for the title and how agents ended, once 256 KB from the start for the agent a tab runs as.
+// Code keeps for its agents, tool names, times, and how many jobs each kind of agent finished today. The parent transcripts (over 100 MB at times) are not
+// read whole: 256 KB from the end for the title and how agents ended, once 256 KB from the start for the agent a tab runs as, and for the folders of the
+// tabs shown the rest of today, once, backwards to midnight in pieces after the picture is out (catchUp()).
 'use strict'
 const fs = require('fs')
 const os = require('os')
@@ -29,6 +30,9 @@ const ROSTER_MAX = 400
 const BUDGET = 120 // ms one look may spend opening agent files: 279 of them took 3.4 s the first time
 const ROSTER_DEPTH = 3
 const KEEP_MESSAGES = 6
+const PIECE = 1024 * 1024 // today's earlier part of a tab's record is read back in pieces of this size
+const BACK = 40 // ms one look may spend on that
+const BACK_MAX = 64 * PIECE // and never further back: of 127 records one held more than this of its last day
 
 const list = dir => {
   try {
@@ -55,6 +59,20 @@ function readPart(file, from, length) {
   } finally {
     fs.closeSync(fd)
   }
+}
+
+/** The whole lines in a part of a file, and where the first of them begins: `from` itself when no line begins there. */
+function linesOf(file, from, to) {
+  const buf = Buffer.alloc(to - from)
+  const fd = fs.openSync(file, 'r')
+  let n
+  try {
+    n = fs.readSync(fd, buf, 0, buf.length, from)
+  } finally {
+    fs.closeSync(fd)
+  }
+  const cut = from ? buf.indexOf(10) + 1 : 0
+  return { text: buf.toString('utf8', cut, n), at: from + cut, end: from + buf.lastIndexOf(10, n - 1) + 1 }
 }
 
 /** An agent definition's header: its name, what it is for, and whether it hands work to other agents. */
@@ -122,13 +140,14 @@ function parseRunTail(text, cut = false) {
   return { open: [...open.values()].pop(), tool, messages: messages.slice(-KEEP_MESSAGES), interrupted, known }
 }
 
-/** The end of a tab's transcript: which agents it started, and which it recorded as ended or stopped itself. */
-function parseTabTail(text, cut = false) {
-  const lines = text.split('\n')
-  if (cut) lines.shift()
-  const ended = new Map()
-  const started = new Map()
-  for (const line of lines) {
+/**
+ * What part of a tab's transcript says about its agents, added to what is known: which it started, how each ended last, and
+ * when each finished a job. Claude Code queues one notice for each end, at that moment; of 872 ends each was one finished job.
+ * A tab that was at work is handed the notice later, some as a message of its own: that copy counts only where none was queued.
+ */
+function parseTab(text, { ended, started, jobs }) {
+  const end = (id, v) => ended.get(id)?.at > v.at || ended.set(id, v)
+  for (const line of text.split('\n')) {
     if (!line.includes('<task-notification>') && !line.includes('"TaskStop"') && !line.includes('"agentId"')) continue
     let rec
     try {
@@ -139,17 +158,35 @@ function parseTabTail(text, cut = false) {
     const content = rec.message?.content
     const at = Date.parse(rec.timestamp) || 0
     if (rec.type === 'assistant') {
-      for (const b of Array.isArray(content) ? content : []) if (b?.name === 'TaskStop' && typeof b.input?.task_id === 'string') ended.set(b.input.task_id, { at, ok: false, halted: true })
-    } else if (rec.type === 'user') {
-      if (typeof rec.toolUseResult?.agentId === 'string') started.set(rec.toolUseResult.agentId, at)
-      const note = textOf(content)
-      const id = /<task-notification>[\s\S]*?<task-id>([\w-]{1,80})<\/task-id>/.exec(note)?.[1]
-      const status = /<status>(\w{1,30})<\/status>/.exec(note)?.[1]
-      // Stopped by its tab, whatever is recorded after that: nobody has to be told.
-      if (id && status && status !== 'running') ended.set(id, { at, ok: status === 'completed', halted: ended.get(id)?.halted || !['completed', 'failed'].includes(status) })
+      for (const b of Array.isArray(content) ? content : []) if (b?.name === 'TaskStop' && typeof b.input?.task_id === 'string') end(b.input.task_id, { at, ok: false, halted: true })
+      continue
+    }
+    const queued = rec.type === 'queue-operation' && rec.operation === 'enqueue'
+    if (!queued && rec.type !== 'user') continue
+    if (typeof rec.toolUseResult?.agentId === 'string') started.set(rec.toolUseResult.agentId, at)
+    const note = textOf(queued ? rec.content : content)
+    const id = /<task-notification>[\s\S]*?<task-id>([\w-]{1,80})<\/task-id>/.exec(note)?.[1]
+    const status = /<status>(\w{1,30})<\/status>/.exec(note)?.[1]
+    const before = ended.get(id)
+    if (!id || !status || status === 'running' || (before?.queued && !queued)) continue
+    const ok = status === 'completed'
+    // Stopped by its tab, whatever is recorded after that: nobody has to be told.
+    end(id, { at, ok, halted: !ok && (before?.halted || status !== 'failed'), queued })
+    if (ok && queued) jobs.set(id, (jobs.get(id) ?? new Set()).add(at))
+  }
+}
+
+/** When the last record in some lines was written. */
+function lastTime(text) {
+  for (const line of text.split('\n').reverse()) {
+    try {
+      const at = Date.parse(JSON.parse(line).timestamp)
+      if (at) return at
+    } catch {
+      // empty, or cut
     }
   }
-  return { ended, started }
+  return undefined
 }
 
 /** 'working', 'done' or 'stopped'. The measurements behind the numbers are in docs/office-tab-design.md. */
@@ -190,7 +227,8 @@ class OfficeReader {
     this.starts = new Map() // run transcript -> when it began
     this.transcripts = new Map() // session -> its transcript
     this.roles = new Map() // transcript -> the agent the tab was started as
-    this.told = new Map() // transcript -> { size, ended, started }: what the tab recorded about its agents
+    this.told = new Map() // transcript -> { size, end, gaps, ended, started, jobs }: what the tab recorded about its agents
+    this.shown = [] // the transcripts of the tabs in the last snapshot
     this.odd = new Map() // a file that cannot be read -> since when
     this.where = new Map() // run -> its transcript
   }
@@ -286,20 +324,51 @@ class OfficeReader {
     return info
   }
 
-  /** What the tab says about its agents. Added up over time: the end of the file moves on, an ended agent stays ended. */
+  /**
+   * What the tab says about its agents. Added up over time: the end of the file moves on, an ended agent stays ended.
+   * What lies before that end and was not read at an earlier look is left as a gap for catchUp().
+   */
   tells(file) {
     const size = stat(file)?.size ?? 0
-    const e = this.told.get(file) ?? { size: 0, ended: new Map(), started: new Map() }
+    const e = this.told.get(file) ?? { size: 0, end: 0, gaps: [], ended: new Map(), started: new Map(), jobs: new Map() }
     if (size && size !== e.size) {
       try {
-        const n = Math.min(size, ROLE_HEAD)
-        const now = parseTabTail(readPart(file, size - n, n), size > n)
-        for (const k of ['ended', 'started']) for (const [id, v] of now[k]) e[k].set(id, v)
-        e.size = size
+        const part = linesOf(file, Math.max(0, size - ROLE_HEAD), size)
+        parseTab(part.text, e)
+        const from = Math.max(size < e.size ? 0 : e.end - 1, part.at - BACK_MAX, 0) // from the line break before: the line after it is whole
+        if (from < part.at - 1) e.gaps.push({ from, to: part.at })
+        Object.assign(e, { size, end: part.end })
       } catch {}
       this.told.set(file, e)
     }
     return e
+  }
+
+  /**
+   * Reads today's earlier part of the shown tabs' records, for the folders of the jobs finished today: for a short while a look,
+   * the newest first, until a piece ends before midnight. True while there is more to read now. To be called once the picture is out.
+   */
+  catchUp() {
+    const from = this.tick()
+    const midnight = new Date(this.now()).setHours(0, 0, 0, 0)
+    for (const file of this.shown) {
+      const e = this.told.get(file)
+      while (e?.gaps.length) {
+        if (this.tick() - from > BACK) return true
+        const gap = e.gaps.at(-1)
+        const start = Math.max(gap.from, gap.to - PIECE)
+        try {
+          const { text, at } = linesOf(file, start, gap.to)
+          parseTab(text, e)
+          gap.to = at < gap.to ? at : start // a line longer than a piece holds no notice: passed over
+          if (lastTime(text) < midnight) e.gaps = []
+          else if (start === gap.from) e.gaps.pop()
+        } catch {
+          break // locked: a later look tries again
+        }
+      }
+    }
+    return false
   }
 
   startOf(file, st) {
@@ -310,7 +379,7 @@ class OfficeReader {
     return this.starts.get(file)
   }
 
-  /** The runs of one tab: at work or just ended, the newest ended job of each kind of agent, and how many each kind finished since midnight. */
+  /** The runs of one tab: at work or just ended, the newest ended job of each kind of agent, and how many jobs each kind finished since midnight. */
   runs(tab, dir, out, old, lastJobs, told, odd, doneToday = Object.create(null)) {
     const now = this.now()
     const midnight = new Date(now).setHours(0, 0, 0, 0)
@@ -335,11 +404,13 @@ class OfficeReader {
           // A cut tail can be one long tool result: nothing to read there, yet nothing wrong.
           if (maybe && !info.known && st.size <= TAIL) odd.add(file)
           const state = maybe ? runState({ ...base, open: info.open, interrupted: info.interrupted }, now) : runState(base, now)
+          // Each end its tab recorded is a finished job; finished without one, it is one job.
+          const jobs = [...(told.jobs.get(id) ?? [])].filter(at => at >= midnight).length || (state === 'done' && st.mtimeMs >= midnight ? 1 : 0)
+          if (jobs) doneToday[meta.type] = (doneToday[meta.type] ?? 0) + jobs
           // It failed or vanished; nobody stopped it, and its tab was not closed.
           const lost = state === 'stopped' && (base.ended ? !base.ended.ok && !base.ended.halted : !info.interrupted && st.mtimeMs >= tab.startedAt) ? { lost: true } : {}
           if (state !== 'working') {
             if (!(lastJobs[meta.type]?.at > st.mtimeMs)) lastJobs[meta.type] = { label: meta.label, at: st.mtimeMs }
-            if (state === 'done' && st.mtimeMs >= midnight) doneToday[meta.type] = (doneToday[meta.type] ?? 0) + 1
             if (now - st.mtimeMs > RECENT) {
               old.push({ file, st, run: { id, type: meta.type, label: meta.label, tab: tab.id, state, ...lost } })
               continue
@@ -444,8 +515,10 @@ class OfficeReader {
     const lastJobs = Object.create(null)
     const doneToday = Object.create(null) // kind of agent -> jobs finished since midnight, in the open tabs of this repository
     const odd = new Set()
+    this.shown = []
     for (const { s } of placed.filter(p => p.repo === repo)) {
       const file = this.transcript(s)
+      this.shown.push(file)
       const tab = { id: s.id, title: tabFacts(file).title ?? s.name, role: this.role(file), status: s.status, waitingFor: s.waitingFor, startedAt: s.startedAt }
       tabs.push(tab)
       this.runs(tab, path.join(file.slice(0, -'.jsonl'.length), 'subagents'), runs, old, lastJobs, this.tells(file), odd, doneToday)

@@ -14,6 +14,7 @@ const { follow } = require('./watch.js')
 
 const VIEW_TYPE = 'claudeOffice'
 const TICK = 2000 // for what a watcher misses, and for what changes with the time alone
+const SOON = 150 // the next look while today's earlier records are still being read back: the longest day seen, 25 looks, is done in a few seconds
 const ROUND = 1000 // the manager looks at all repositories, which takes longer: once a second is enough
 
 let current
@@ -101,9 +102,13 @@ class OfficePanel {
       const found = huddle.look(this.memory.review, { limit: perDay('officeHuddlesPerDay', 20, 100), story: id => reader.story(id) })
       if (model.review) model.review.found = found
       const sig = JSON.stringify({ ...model, at: 0 })
-      if (!force && sig === this.sig) return
-      this.sig = sig
-      this.post({ type: 'office', model })
+      if (force || sig !== this.sig) {
+        this.sig = sig
+        this.post({ type: 'office', model })
+      }
+      // The next look shows what it found.
+      clearTimeout(this.soon)
+      if (reader.catchUp()) this.soon = setTimeout(() => this.panel.visible && this.refresh(false), SOON)
     } catch (err) {
       this.sig = undefined // the next good look is sent whatever it holds, and clears the notice
       this.post({ type: 'error', message: String(err?.message ?? err) })
@@ -121,6 +126,7 @@ class OfficePanel {
   dispose() {
     this.disposed = true
     clearInterval(this.timer)
+    clearTimeout(this.soon)
     this.follow()
     for (const d of this.disposables) d.dispose()
     if (current === this) current = undefined

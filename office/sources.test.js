@@ -312,3 +312,149 @@ test('jobs finished today are counted for each kind of agent: not yesterday\'s, 
   const later = new OfficeReader({ home, alive: () => true, now: () => noon + 24 * 60 * MIN })
   assert.deepEqual({ ...later.snapshot({ folders: [root] }).doneToday }, {})
 })
+
+/** The notice as Claude Code queues it the moment an agent ends: once for each end, whether its tab is busy or not. */
+const queued = (at, id, status = 'completed', operation = 'enqueue') => line({ type: 'queue-operation', operation, timestamp: iso(at), sessionId: SID, content: `<task-notification>\n<task-id>${id}</task-id>\n<status>${status}</status>\n<summary>secret</summary>` })
+
+test('a busy tab is handed the notice later: its agent goes idle at the end itself, and one woken since is at work', () => {
+  const at = NOW - 20_000
+  const { root, reader } = computer({
+    head: `${[queued(at, 'a1', 'failed'), queued(at, 'a2', 'killed'), queued(NOW - MIN, 'a3'), ended(NOW - 1000, 'a3', 'completed')].join('\n')}\n`,
+    runs: [
+      ...['a1', 'a2'].map(id => ({ id, type: 'x', label: id, from: NOW - 9 * MIN, at, lines: [says(at, use('t', 'Bash'))] })),
+      { id: 'a3', type: 'x', label: 'a3', from: NOW - 9 * MIN, at: NOW - 2000, lines: [says(NOW - 2000, use('t', 'Bash'))] },
+    ],
+  })
+  assert.deepEqual(reader.snapshot({ folders: [root] }).runs.map(r => [r.id, r.state, r.lost]), [['a1', 'stopped', true], ['a2', 'stopped', undefined], ['a3', 'working', undefined]])
+})
+
+const NOON = new Date(2026, 11, 26, 12).getTime() // of this computer's own day, wherever the test runs
+const MIDNIGHT = NOON - 12 * 60 * MIN
+const fixer = (id, at, over) => ({ id, type: 'fixer', label: id, finished: true, from: at - 5 * MIN, at, ...over })
+/** One tab whose record is `lines`, and its agents. `day()` looks, `read` is every part of the record that was opened. */
+function longDay(lines, runs, opts = {}) {
+  const c = computer({ runs })
+  const main = `${c.sub.slice(0, -'subagents'.length - 1)}.jsonl`
+  put(main, `${lines.join('\n')}\n`)
+  const reader = new OfficeReader({ home: c.home, alive: () => true, now: () => NOON, ...opts })
+  return { ...c, main, reader, day: () => ({ ...reader.snapshot({ folders: [c.root] }).doneToday }) }
+}
+const filler = (at, kb) => says(at, { type: 'text', text: 'x'.repeat(kb * 1024) })
+
+test('a folder for each finished job, not for each agent: woken again it keeps those it has', () => {
+  const { day } = longDay(
+    [
+      queued(MIDNIGHT - MIN, 'a1'), // yesterday's
+      queued(MIDNIGHT + MIN, 'a1'),
+      queued(MIDNIGHT + MIN, 'a1', 'completed', 'remove'), // the same notice, taken from the queue
+      line({ type: 'attachment', timestamp: iso(MIDNIGHT + 2 * MIN), attachment: { type: 'queued_command', prompt: '<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>' } }), // and handed over
+      queued(NOON - 90 * MIN, 'a1'),
+      queued(NOON - 60 * MIN, 'a2'),
+      ended(NOON - 59 * MIN, 'a2', 'completed'), // the same end once more
+      queued(NOON - 30 * MIN, 'a2', 'failed'),
+      queued(NOON - 20 * MIN, 'shell-7'), // a command, not an agent
+    ],
+    [
+      fixer('a1', NOON - 1000, { finished: false, lines: [says(NOON - 1000, use('t', 'Bash'))] }), // at work on its next one
+      fixer('a2', NOON - 30 * MIN, { type: 'qa' }), // its second job failed
+      fixer('a3', NOON - 10 * MIN, { type: 'qa' }), // finished, and its tab recorded no end
+      fixer('a4', MIDNIGHT - 10 * MIN, { type: 'qa' }), // yesterday, the same way
+    ],
+  )
+  assert.deepEqual(day(), { fixer: 2, qa: 2 })
+  assert.deepEqual(day(), { fixer: 2, qa: 2 })
+})
+
+test('the day\'s earlier part of a long record is read after the picture, back to midnight and no further', () => {
+  const lines = [
+    ...Array.from({ length: 40 }, (_, i) => filler(MIDNIGHT - 60 * MIN + i, 100)), // 4 MB of yesterday
+    queued(MIDNIGHT - MIN, 'a1'),
+    queued(MIDNIGHT + MIN, 'a1'),
+    ...Array.from({ length: 15 }, (_, i) => filler(MIDNIGHT + 10 * MIN + i, 100)),
+    queued(MIDNIGHT + 60 * MIN, 'a1'),
+    filler(MIDNIGHT + 61 * MIN, 2500), // one line longer than two pieces
+    queued(MIDNIGHT + 90 * MIN, 'a1'),
+    ...Array.from({ length: 9 }, (_, i) => filler(MIDNIGHT + 95 * MIN + i, 100)),
+    queued(NOON - MIN, 'a1'),
+  ]
+  let ms = 0
+  const { day, reader, main } = longDay(lines, [fixer('a1', NOON - MIN)], { tick: () => (ms += 30) })
+  const size = fs.statSync(main).size
+  const opened = []
+  const readSync = fs.readSync
+  const openSync = fs.openSync
+  let fd
+  fs.openSync = (file, ...rest) => ((o => (file === main && (fd = o), o))(openSync(file, ...rest)))
+  fs.readSync = (f, buf, offset, length, from) => (f === fd && opened.push([from, length]), readSync(f, buf, offset, length, from))
+  try {
+    assert.deepEqual(day(), { fixer: 1 }) // the first picture: the end of the record alone
+    assert.ok(opened.every(([, length]) => length <= 256 * 1024))
+    opened.length = 0
+    const back = []
+    let looks = 0
+    for (let more = true; more; day()) {
+      opened.length = 0
+      more = reader.catchUp()
+      assert.ok(++looks < 20)
+      assert.ok(opened.length <= 2, 'a look reads for a short while only')
+      back.push(...opened)
+    }
+    assert.ok(looks > 3)
+    assert.deepEqual(day(), { fixer: 4 })
+    // Yesterday's part is 4 MB: of that no more than two pieces were opened. And nothing is read a second time.
+    assert.ok(Math.min(...back.map(([from]) => from)) > 1.9 * 1024 * 1024, 'it stops at midnight')
+    assert.ok(back.reduce((sum, [, length]) => sum + length, 0) < size)
+    opened.length = 0
+    assert.equal(reader.catchUp(), false)
+    assert.deepEqual(opened, [])
+  } finally {
+    fs.readSync = readSync
+    fs.openSync = openSync
+  }
+})
+
+test('what a record grew by while nobody looked is read back too, to the line it had reached', () => {
+  const half = queued(NOON - 50 * MIN, 'a1')
+  const { day, reader, main } = longDay([queued(NOON - 60 * MIN, 'a1')], [fixer('a1', NOON - MIN)])
+  fs.appendFileSync(main, half.slice(0, 60)) // being written at the first look
+  assert.deepEqual(day(), { fixer: 1 })
+  assert.equal(reader.catchUp(), false)
+  fs.appendFileSync(main, `${half.slice(60)}\n${Array.from({ length: 30 }, (_, i) => filler(NOON - 40 * MIN + i, 100)).join('\n')}\n${queued(NOON - 30 * MIN, 'a1')}\n${filler(NOON - 20 * MIN, 300)}\n${queued(NOON - MIN, 'a1')}\n`)
+  assert.deepEqual(day(), { fixer: 2 })
+  while (reader.catchUp()) {}
+  assert.deepEqual(day(), { fixer: 4 })
+})
+
+test('only the tabs of the repository shown are read back', () => {
+  const other = 'bbbbbbbb-1111-2222-3333-444444444444'
+  const c = computer({ runs: [fixer('a1', NOON - MIN)] })
+  const root = path.join(c.home, 'work', 'other')
+  put(path.join(c.home, 'sessions', '12.json'), JSON.stringify({ pid: 12, sessionId: other, cwd: root, status: 'busy', startedAt: NOW - 600 * MIN }))
+  const file = transcriptFor(c.home, root, other)
+  put(file, `${[queued(NOON - 60 * MIN, 'b1'), ...Array.from({ length: 5 }, () => filler(NOON - 30 * MIN, 100))].join('\n')}\n`)
+  const reader = new OfficeReader({ home: c.home, alive: () => true, now: () => NOON })
+  reader.snapshot({ folders: [c.root] })
+  reader.everyone()
+  assert.equal(reader.catchUp(), false)
+  assert.equal(reader.told.get(file).gaps.length, 1)
+  reader.snapshot({ folders: [root] })
+  while (reader.catchUp()) {}
+  assert.deepEqual([reader.told.get(file).gaps, [...reader.told.get(file).jobs.keys()]], [[], ['b1']])
+})
+
+test('a record that cannot be read just now is left for a later look, and hurries nobody', () => {
+  const { day, reader, main } = longDay([queued(NOON - 60 * MIN, 'a1'), ...Array.from({ length: 5 }, () => filler(NOON - 30 * MIN, 100)), queued(NOON - MIN, 'a1')], [fixer('a1', NOON - MIN)])
+  assert.deepEqual(day(), { fixer: 1 })
+  const openSync = fs.openSync
+  fs.openSync = (file, ...rest) => {
+    if (file === main) throw Object.assign(new Error('locked'), { code: 'EBUSY' })
+    return openSync(file, ...rest)
+  }
+  try {
+    assert.equal(reader.catchUp(), false)
+  } finally {
+    fs.openSync = openSync
+  }
+  while (reader.catchUp()) {}
+  assert.deepEqual(day(), { fixer: 2 })
+})
