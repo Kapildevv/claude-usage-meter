@@ -5,7 +5,7 @@
 const MEET = 10_000 // how long a job given, a report or a message stays visible
 const PAY = 7_000 // and then HR's call: the way back from the meeting room, and two seconds of joy
 const HR_LINES = 4 // people HR has on the phone at once
-const NEWS = 20_000 // how long a skill that was changed or loaded keeps HR's third person at work: the folder is looked at every ten seconds
+const NEWS = 20_000 // how long a skill that was changed or loaded keeps skills at work: the folder is looked at every ten seconds
 const TOGETHER = 2_000 // jobs given out together start within one second of each other; the next ones came 20 s later or more
 const HUDDLE = 20_000 // looking back on a set of jobs: the way there, and a talk
 const VISITORS = 12 // helpers that come back for it: 95 of 100 real sets had 15 jobs or fewer
@@ -211,11 +211,11 @@ function buildOffice(snap, memory = {}) {
   // The meeting room has a chair for everyone, whoever is in it. It never shrinks: everything below it would jump.
   memory.chairs = Math.max(memory.chairs, figures.length, ...[...memory.meeting.values()].map(s => s + 1))
   const seats = { ceo: 1, cafe: coffee.cups, meeting: memory.chairs }
-  // HR is in every office: a head, salaries (the one who calls and pays) and skills, who shows what the files say of the repository's skills.
+  // HR is in every office: salaries, who calls and pays, and skills, who shows what the files say of the repository's skills.
   // Claude Code knows no such agents, so they are in no count.
   const pays = figures.some(f => f.paid)
   const reads = [snap.skills?.changed, snap.skills?.loaded].some(s => s && Math.abs(now - s.at) <= NEWS)
-  const staffed = [['hr-head', 'Head of HR', pays || reads], ['hr', 'Salaries', pays], ['hr-skills', 'Skills', reads]]
+  const staffed = [['hr', 'Salaries', pays], ['hr-skills', 'Skills', reads]]
   figures.push(...staffed.map(([key, name, busy], seat) => ({ key, kind: 'hr', name, place: 'payroll', seat, state: busy ? 'working' : 'idle' })))
 
   // The office manager watches all repositories, so it is one of nobody's agents (manager.js says what it knows).

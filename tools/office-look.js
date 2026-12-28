@@ -483,8 +483,8 @@ function office(repo = 'shop-app') {
     d = await piles({})
     same(`${where}: no job finished today`, [d.below, Object.keys(d).length, await p.evaluate(() => [...document.querySelectorAll('.desk:not(.boss) .thing')].every(n => getComputedStyle(n).display !== 'none'))], ['', 3, true])
     await piles(DONE)
-    // HR's room: three desks with their plates, and on the wall a book for each skill with the number beside it, the same in words below. When a skill was changed or
-    // loaded a moment ago, skills reads one and the head's dot is green too; salaries has nothing to do with it. The shelf follows without the floor being drawn again.
+    // HR's room: two desks with their plates, and on the wall a book for each skill with the number beside it, the same in words below. When a skill was changed or
+    // loaded a moment ago, skills reads one; salaries has nothing to do with it. The shelf follows without the floor being drawn again.
     const hr = async skills => {
       o.skills = skills
       await send(p, o.look(0, { runs }))
@@ -498,12 +498,12 @@ function office(repo = 'shop-app') {
         const wood = shelf.querySelector('.wood').getBoundingClientRect()
         const spines = [...shelf.querySelectorAll('.books rect:nth-child(odd)')].map(n => n.getBoundingClientRect())
         return { plates: plates.map(([t]) => t), apart: plates.every(([, r], i) => !i || r.left > plates[i - 1][1].right + 8), dots: figs.map(f => f.dataset.lit), holds: figs.map(f => ['book', 'cash', 'handy'].filter(c => shown(f.querySelector(`.${c}`))).join()), books: spines.length, onTheShelf: spines.every(r => r.left > wood.left && r.right < wood.right && r.bottom <= wood.bottom),
-          number: document.querySelector('.floor .skills-n').textContent, tip: shelf.querySelector('title').textContent === below.textContent && figs[2].title.startsWith(below.textContent), below: below.hidden ? '' : below.textContent, sameFloor: window.floor0 === document.querySelector('.floor') }
+          number: document.querySelector('.floor .skills-n').textContent, tip: shelf.querySelector('title').textContent === below.textContent && figs[1].title.startsWith(below.textContent), below: below.hidden ? '' : below.textContent, sameFloor: window.floor0 === document.querySelector('.floor') }
       })
     }
-    const room = (over = {}) => ({ plates: ['Head of HR', 'Salaries', 'Skills'], apart: true, dots: ['off', 'off', 'off'], holds: ['', '', ''], books: 12, onTheShelf: true, number: '17 skills', tip: true, below: 'Skills: this repository has 17 of its own, the last one changed 2 days ago (ship). Last loaded by an open tab today: store-checks, 4 min ago.', sameFloor: true, ...over })
+    const room = (over = {}) => ({ plates: ['Salaries', 'Skills'], apart: true, dots: ['off', 'off'], holds: ['', ''], books: 12, onTheShelf: true, number: '17 skills', tip: true, below: 'Skills: this repository has 17 of its own, the last one changed 2 days ago (ship). Last loaded by an open tab today: store-checks, 4 min ago.', sameFloor: true, ...over })
     same(`${where}: HR's room`, await hr(SKILLS), room())
-    const readsNow = { dots: ['on', 'off', 'on'], holds: ['', '', 'book'] }
+    const readsNow = { dots: ['off', 'on'], holds: ['', 'book'] }
     same(`${where}: a skill was just added`, await hr({ count: 3, changed: { name: 'new-one', at: o.now } }), room({ ...readsNow, books: 3, number: '3 skills', below: 'Skills: this repository has 3 of its own, the last one changed under 1 min ago (new-one). No open tab has loaded one today.' }))
     await p.locator('#stage').screenshot({ path: `${T}/s-19-skills-${theme}-${hour}.png` })
     same(`${where}: no skills`, await hr({ count: 0 }), room({ books: 0, number: 'no skills', below: 'Skills: this repository has none of its own (.claude/skills). No open tab has loaded one today.' }))
@@ -645,7 +645,7 @@ function office(repo = 'shop-app') {
       dot: getComputedStyle(document.querySelector('.fig[data-place=ceo] .lit')).backgroundColor === getComputedStyle(document.querySelector('.count.working i')).backgroundColor,
       top: document.querySelector('#counts').textContent,
     }))
-    same('three tabs: one CEO', [seen.ceos.length, seen.ceos[0]?.slice(0, 2), seen.desks], [1, ['CEO', 'waiting'], 4]) // the other three such desks are HR's
+    same('three tabs: one CEO', [seen.ceos.length, seen.ceos[0]?.slice(0, 2), seen.desks], [1, ['CEO', 'waiting'], 3]) // the other two such desks are HR's
     check(seen.dot, 'three tabs: one of them works, so the dot is green')
     check(/Waiting for you: Write the texts \(needs a permission\)/.test(seen.top), `three tabs: the top says ${seen.top}`)
     check(['Ship the release: working', 'Write the texts: waiting for a permission from you', 'Old plan: idle'].every(t => seen.ceos[0]?.[2]?.includes(t)), `three tabs: hovering says ${seen.ceos[0]?.[2]}`)

@@ -99,7 +99,7 @@ have open as an office, and keeps it live:
 | **CEO** | one CEO for all open Claude Code tabs of this repository, however many; a raised hand and an amber **!** while any of them waits for you, a green dot while any of them works. Hover it for the tabs |
 | **Cafeteria** | a few idle agents having a coffee; who goes changes every minute and is only for show |
 | **Meeting room** | a huddle: several agents given jobs at once, or handing back their reports at once, and the team looking back when a set of jobs is over. The CEO joins them. There is a chair for everyone |
-| **HR** | three people in the corner, none of them an agent and none in any count. **Salaries** calls each agent after a finished job and pays it, which makes it happy for two seconds; only for show. **Skills** keeps the shelf on the wall. The **head of HR** is at work while either of the two is |
+| **HR** | two people in the corner, neither of them an agent and neither in any count. **Salaries** calls each agent after a finished job and pays it, which makes it happy for two seconds; only for show. **Skills** keeps the shelf on the wall |
 | **Work stations** | the repository's own agents (`.claude/agents`), each at its own desk, working or idle, and helpers at work |
 | **Gate** | helpers that are not the repository's own agents come in and leave here |
 | **Corridor** | the office manager at a reception counter, who watches every repository with an open tab, not only this one, and is in no count |

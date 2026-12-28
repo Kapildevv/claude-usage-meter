@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.15.0
+
+- **Office tab: no head of HR any more.** She only showed a green dot while one of the other two was at work. **Salaries** and **Skills** stay, side by side.
+- HR's room is a third narrower, so some windows show one row of desks less.
+
 ## 0.14.0
 
 - **Office tab: three people in HR's room.** The head of HR, one for the salaries and one for skills, side by side. Salaries does what HR did. The head is at work while either

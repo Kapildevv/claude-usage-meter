@@ -99,10 +99,10 @@ test('the desk shows the kind of work, and only for someone at work at their des
   // Anything else is work at the computer, and no more is claimed.
   for (const tool of ['mcp__claude-in-chrome__navigate', 'SomethingNew', 'Agent', 'SendMessage', 'constructor']) assert.equal(at(tool), 'use', tool)
   assert.equal(at('Edit', { state: 'idle' }), undefined)
-  // In HR's room: salaries holds up the money, skills reads one, the head does neither.
+  // In HR's room: salaries holds up the money, skills reads one.
   const hr = (key, state) => act({ key, kind: 'hr', place: 'payroll', state })
-  assert.deepEqual(['hr-head', 'hr', 'hr-skills'].map(k => hr(k, 'working')), [undefined, 'pay', 'read'])
-  assert.deepEqual(['hr-head', 'hr', 'hr-skills'].map(k => hr(k, 'idle')), [undefined, undefined, undefined])
+  assert.deepEqual(['hr', 'hr-skills'].map(k => hr(k, 'working')), ['pay', 'read'])
+  assert.deepEqual(['hr', 'hr-skills'].map(k => hr(k, 'idle')), [undefined, undefined])
   assert.equal(at('Edit', { place: 'meeting' }), undefined)
   assert.equal(at(undefined, { reporting: true }), undefined) // on the phone with the CEO
 })
@@ -186,15 +186,15 @@ test('the first ones into the meeting room do not sit elbow to elbow', () => {
   for (const [p, q] of [[a, b], [b, c], [a, c]]) assert.ok(p.y !== q.y || Math.abs(p.x - q.x) >= 100, JSON.stringify([p, q]))
 })
 
-test('HR\'s room stands in the corner, against two walls: the head, salaries and skills side by side, and no desk under it', () => {
-  for (const desks of [8, 9, 11, 15, 16, 17, 24, 31]) for (const width of [560, 640, 860, 1000, 1240]) {
+test('HR\'s room stands in the corner, against two walls: salaries and skills side by side, and no desk under it', () => {
+  for (const desks of [8, 9, 11, 15, 16, 17, 19, 24, 31]) for (const width of [560, 640, 860, 1000, 1240]) {
     const plan = layout(model({ desks }), width)
     const { rooms: { hr }, spots: { payroll: seats } } = plan
-    assert.equal(seats.length, 3)
+    assert.equal(seats.length, 2)
     for (const [i, s] of seats.entries()) if (i) assert.ok(s.y === seats[0].y && s.x - seats[i - 1].x >= 100, `${width}: their desks are 96 wide: ${JSON.stringify(seats)}`)
     assert.equal(hr.x + hr.w, plan.width)
     assert.equal(hr.y + hr.h, plan.height)
-    assert.ok(hr.w === 322 && hr.h < 200, JSON.stringify(hr))
+    assert.ok(hr.w === 220 && hr.h < 200, JSON.stringify(hr))
     for (const seat of seats) assert.ok(seat.x - 48 > hr.x + 2 && seat.x + 48 < width - 6 && seat.y - 60 > hr.y && seat.y + 32 < plan.height - 17, `${width} ${JSON.stringify([seat, hr])}`)
     // Its door stands open 14 px into the office.
     for (const d of plan.desks) assert.ok(d.x + Math.max(48, d.room / 2 - 4) <= hr.x - 14 || d.y + 62 <= hr.y - 5, `${desks} at ${width}: a desk at ${d.x},${d.y} in HR's room ${JSON.stringify(hr)}`)
@@ -202,17 +202,16 @@ test('HR\'s room stands in the corner, against two walls: the head, salaries and
     const { shelf: b } = plan.wall
     assert.ok(b.x > hr.x + 40 && b.x + b.w + 50 < width - 6 && b.y > hr.y && b.y + b.h <= hr.y + 21, JSON.stringify([b, hr]))
     // Above it the desks go on to the wall: no column is lost to it.
-    const across = new Set(plan.desks.map(d => d.x)).size
     const rows = new Set(plan.desks.map(d => d.y)).size
     if (rows > 2) assert.ok(Math.max(...plan.desks.map(d => d.x)) > hr.x + 30, `${desks} at ${width}`)
-    if (width === 860 && desks === 16) assert.ok(across >= 7, `${across} side by side`) // six before
+    if (width === 860 && [16, 19].includes(desks)) assert.equal(rows, 3, `${desks} desks`) // nineteen stood in four rows beside a room for three people
   }
 })
 
 test('a call\'s line runs from phone to phone and crosses no face, no desk and no name', () => {
   for (const m of [model({ seats: { ceo: 1, cafe: 4, meeting: 12 } }), BIG, model({ manager: {} }), { ...BIG, manager: {} }]) for (const width of [560, 900, 1240]) {
     const plan = layout(m, width)
-    const [, hr] = plan.spots.payroll // salaries: the one of the three who calls
+    const [hr] = plan.spots.payroll // salaries: the one of the two who calls
     const solid = [...plan.desks, ...plan.spots.payroll].flatMap(s => [
       { what: 'face', l: s.x - 12, r: s.x + 12, t: s.y - 56, b: s.y - 34 },
       { what: 'desk', l: s.x - 46, r: s.x + 46, t: s.y - 20, b: s.y + 30 },

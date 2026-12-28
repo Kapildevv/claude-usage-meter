@@ -2,7 +2,7 @@
 
 Read first: `docs/office-tab-design.md`, `office/sources.js`, `office/model.js`, `media/office.js`, `media/office.css`.
 0.10.0 is committed and pushed (public: github.com/Kapildevv/claude-usage-meter). 0.11.0 and 0.12.0 are committed on `main` since 27 Dec 2026, each as its own commit, with the
-owner's word. 0.13.0 and 0.14.0 followed on 28 Dec 2026 in the same way. None of the four is pushed. 0.14.0 is installed in both of the owner's editors since that day.
+owner's word. 0.13.0, 0.14.0 and 0.15.0 followed on 28 Dec 2026 in the same way. None of the five is pushed. 0.15.0 is installed in both of the owner's editors since that day.
 A push needs the owner's word again: the repository is public.
 
 ## Measured on this computer, 26 Dec 2026
@@ -181,6 +181,13 @@ sent to the owner, who asked not to be waited for ("do not stop anymore, do in o
 - Found after the pictures: a manager that a CEO asks would have come in through the gate, been counted and been paid. `runs()` leaves its records out now, for the page too.
 - A lead agent with a closed list of agents it may start cannot ask the manager until that list names `office-manager`. A tab without such a list can ask at once.
 - A CEO's question reads about 37,000 tokens (Haiku), because a real agent loads its whole surroundings; the page's own question reads 1,500. If CEOs ask often, look for a cheaper way first.
+
+**0.15.0, done on 28 Dec 2026 (committed the same day, not pushed, installed in both of the owner's editors; its picture was sent first).** The head of HR is gone. The owner asked what she does and whether she is
+required; she only showed a green dot while one of the other two was at work. Salaries and Skills stay, in a room of 220 px instead of 322.
+- One row of desks less, by the width of the picture: at 700 px with 8, 13, 18 and 23 desks; at 860 px with 12 and 19; at 960 px with 14 and 22; at 1100 px with 16; at 1240 px with 18. 82 of 595 cases, none with one more.
+- If regular skill reviews ever start, a head who shows how many skill changes wait for the owner's yes would have something to do. Not before.
+- 220 unit tests pass; the seven scenes by day and at HOUR=22, and `coffee` with SLOW=6 alone at both hours, pass at the first run.
+- Packed (`claude-usage-meter-0.15.0.vsix`, the same files as 0.14.0) and opened with `tools/office-ide.js` in throwaway profiles of VS Code and Antigravity: PASS in both.
 
 1. **The limits on the wall board.** The board in the meeting room (`furniture()` in `media/office.js`; two meaningless lines today) shows the 5-hour and the weekly limit as two bars with their
    numbers, from `~/.claude/usage-meter/latest.json`, which the status bar already reads: reuse that reading, add no second one. The board is 82 by 21 px and the wall 32 px high, so it grows

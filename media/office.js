@@ -14,7 +14,7 @@
   const CORRIDOR = 74
   const DESK_ROW = 158 // a name in two lines, under it the lines of the calls and the cloud of whoever sits in the next row
   const LEFT = 56 // the way up from the gate, left of the desks
-  const HR = 322 // HR's room, in the corner at the bottom right: three desks side by side
+  const HR = 220 // HR's room, in the corner at the bottom right: two desks side by side
   const HR_WALL = 24
   const GATE_X = 36
   const COUNTER = 104 // from the cafeteria's right wall to the left end of its counter, where the machine stands
@@ -97,8 +97,8 @@
     const hrX = width - HR
     rooms.work = { x: 0, y: high, w: width, h: height - high }
     rooms.hr = { x: hrX, y: last - 76, w: width - hrX, h: height - last + 76 }
-    // The head, salaries, skills.
-    spots.payroll = [54, 156, 259].map(dx => ({ place: 'payroll', x: hrX + 3 + dx, y: last + 24, row: last, aisle, room: 104 }))
+    // Salaries, whose line goes up between the room's sign and the shelf, and skills.
+    spots.payroll = [54, 157].map(dx => ({ place: 'payroll', x: hrX + 3 + dx, y: last + 24, row: last, aisle, room: 104 }))
     // The manager sits behind a counter at the end of the corridor, under the wall. The bubble is as big as its words (fitting): `clear` wide it leaves
     // the meeting room's doorway free, and at most it reaches back as far as that room's lines.
     if (model.manager) {
@@ -227,7 +227,7 @@
   }
   /**
    * What someone is seen doing at their desk: run, edit, read, find, think, or use for any other tool. Nothing for whoever is not at work there.
-   * In HR's room salaries pays and skills reads one; the head only wears a green dot.
+   * In HR's room salaries pays and skills reads one.
    */
   function act({ key, place, state, tool, reporting }) {
     if (place === 'payroll' && state === 'working') return { hr: 'pay', 'hr-skills': 'read' }[key]
@@ -502,7 +502,6 @@
       svg('g', { class: 'glad' },
         svg('path', { d: 'M17.8 15.6q2.3-3.4 4.6 0M25.6 15.6q2.3-3.4 4.6 0', fill: 'none', stroke: '#1c1c1c', 'stroke-width': 1.4, 'stroke-linecap': 'round' }),
         svg('path', { d: 'M20 18h8q-.6 4.8-4 4.8t-4-4.8z', fill: '#7a2430' }), svg('path', { d: 'M20.8 18h6.4l-.4 1.4h-5.6z', fill: W })),
-      f.key === 'hr-head' ? svg('path', { d: 'M16.8 15.2a3.3 3.3 0 1 0 6.6 0a3.3 3.3 0 1 0-6.6 0M24.6 15.2a3.3 3.3 0 1 0 6.6 0a3.3 3.3 0 1 0-6.6 0M23.4 15h1.2', fill: 'none', stroke: '#2f3640', 'stroke-width': 1 }) : undefined,
       ...held(h, shirt, skin),
       // In the cafeteria this arm takes the place of the left one: shoulder, elbow and hand, each turning in the one before.
       svg('g', { class: 'drink' }, svg('g', { class: 'upper' },
@@ -740,8 +739,8 @@
 
   const handset = () => svg('g', { class: 'handset' }, svg('path', { d: 'M67.5 29.6l1.4-6.2h5l.6 6.2z', fill: '#12161d' }), svg('path', { d: 'M68.7 28.6l1-4.3h3.4l.4 4.3z', fill: '#7fb4e6' }))
   const cashbox = () => [...note(9, 21), ...note(11, 18), coin('', 30, 26, 2.6), coin('', 34, 27, 2.6)]
-  // HR's three desks, each with its plate on the front.
-  const HR_DESKS = [['Head of HR', THINGS[3]], ['Salaries', cashbox], ['Skills', () => []]]
+  // HR's two desks, each with its plate on the front.
+  const HR_DESKS = [['Salaries', cashbox], ['Skills', () => []]]
   function hrDesk(spot, i) {
     const [plate, things] = HR_DESKS[i]
     const node = desk(spot, 'boss hrdesk', things)
@@ -917,7 +916,6 @@
   function tip(f, now) {
     if (f.key === 'hr') return 'Salaries: calls every agent after a finished job and pays it. For show: not one of the agents.'
     if (f.key === 'hr-skills') return `${skillWords(model.skills, now) || 'Skills'}\nReads what the files say and changes nothing. Not one of the agents.`
-    if (f.kind === 'hr') return 'Head of HR: at work while salaries or skills is. For show: not one of the agents.'
     if (f.kind === 'manager') return `Office manager: watches the tabs and agents of every repository and tells you what needs attention. Gives no orders, and is in no count.\n${saying(model.manager, now).text}`
     if (f.paid) return `${f.name}, called by HR and paid for: ${f.task}`
     if (f.back) return `${f.name}, looking back with the team on the jobs that are over\n${f.task ?? ''}`.trim()

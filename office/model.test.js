@@ -189,25 +189,25 @@ test('records it cannot read are said out loud', () => {
   assert.match(office({ unreadable: 2 }).warn, /2 agents.*cannot be read.*may be wrong/)
 })
 
-test('HR: a head, salaries and skills in every office, and none of them counted as an agent', () => {
+test('HR: salaries and skills in every office, no head over them, and neither counted as an agent', () => {
   for (const m of [office({}), office({ tabs: [] }), office({ roster: [agent('qa')] })]) {
-    assert.deepEqual(m.figures.filter(f => f.kind === 'hr').map(f => [f.name, f.place, f.state]), [['Head of HR', 'payroll', 'idle'], ['Salaries', 'payroll', 'idle'], ['Skills', 'payroll', 'idle']])
-    assert.deepEqual(m.figures.filter(f => f.kind === 'hr').map(f => f.seat), [0, 1, 2])
+    assert.deepEqual(m.figures.filter(f => f.kind === 'hr').map(f => [f.name, f.place, f.state]), [['Salaries', 'payroll', 'idle'], ['Skills', 'payroll', 'idle']])
+    assert.deepEqual(m.figures.filter(f => f.kind === 'hr').map(f => f.seat), [0, 1])
     assert.equal(m.counts.working, 0)
   }
   assert.equal(office({ roster: [agent('qa')] }).counts.idle, 1)
 })
 
-test('skills: at work for a moment after a skill of the repository changed or an open tab loaded one; the head whenever either of the two is', () => {
-  const states = over => ['hr-head', 'hr', 'hr-skills'].map(k => at(office(over), k).state)
+test('skills: at work for a moment after a skill of the repository changed or an open tab loaded one, and salaries has no part in it', () => {
+  const states = over => ['hr', 'hr-skills'].map(k => at(office(over), k).state)
   const [now, before] = [{ name: 'ship', at: NOW - NEWS + 1 }, { name: 'ship', at: NOW - NEWS - 1 }]
-  assert.deepEqual(states({ skills: { count: 3, changed: before, loaded: before } }), ['idle', 'idle', 'idle'])
-  assert.deepEqual(states({ skills: { count: 3, changed: now } }), ['working', 'idle', 'working'])
-  assert.deepEqual(states({ skills: { count: 0, loaded: now } }), ['working', 'idle', 'working'])
+  assert.deepEqual(states({ skills: { count: 3, changed: before, loaded: before } }), ['idle', 'idle'])
+  assert.deepEqual(states({ skills: { count: 3, changed: now } }), ['idle', 'working'])
+  assert.deepEqual(states({ skills: { count: 0, loaded: now } }), ['idle', 'working'])
   // A file dated in the future is no news for ever.
-  assert.deepEqual(states({ skills: { count: 3, changed: { name: 'ship', at: NOW + 60 * MIN } } }), ['idle', 'idle', 'idle'])
+  assert.deepEqual(states({ skills: { count: 3, changed: { name: 'ship', at: NOW + 60 * MIN } } }), ['idle', 'idle'])
   const pays = { runs: [run('a2', 'general-purpose', { state: 'done', endedAt: NOW - MEET - 1 })] }
-  assert.deepEqual(states(pays), ['working', 'working', 'idle'])
+  assert.deepEqual(states(pays), ['working', 'idle'])
   // It is in no count, and what was read goes on to the page.
   const m = office({ skills: { count: 3, changed: now } })
   assert.deepEqual([m.counts.working, m.working, m.skills], [0, [], { count: 3, changed: now }])

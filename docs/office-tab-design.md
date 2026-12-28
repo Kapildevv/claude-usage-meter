@@ -20,7 +20,7 @@ owner on 26 Dec 2026: one short question to Claude after a set of jobs (0.9.0, "
 | Cafeteria | up to four idle agents at a time, one going and one coming back each minute; for show, no data behind it. Whoever goes walks to the machine, waits in line, has a cup made (2.6 s) and takes it to their place (owner, 26 Dec 2026). Nobody shows a name on the way there or back (0.13.0): names lay over each other for up to 2.2 s, and the desk keeps the name |
 | Corridor | the office manager at its right end, seated behind a reception counter, with a speech bubble; in no count |
 | Meeting room | huddles only. The biggest room, a chair for everyone (owner, 26 Dec 2026); it grows for helpers and never shrinks, or everything below would jump. A huddle is: two or more jobs of one tab given within 2 s of each other, two or more reports within 2 s, or the look back on a set of jobs. The CEO joins, unless the tab that gave the jobs waits for the user |
-| HR | a room in the corner at the bottom right, against two walls, in the place of the last desks (owner, 26 Dec 2026: "no one has to walk out for salary"; "attach it to a wall, so that there is more space for other agents"). Three people side by side since 0.14.0: the head of HR, salaries, skills. After its report, or after the look back, an agent is called by salaries for 7 s, is paid and shows two seconds of joy, once per finished job; only those being paid are happy. Four are on the line at once; the others wait at their desk; a failed or stopped one is not paid. For show: none of the three is an agent or in any count |
+| HR | a room in the corner at the bottom right, against two walls, in the place of the last desks (owner, 26 Dec 2026: "no one has to walk out for salary"; "attach it to a wall, so that there is more space for other agents"). Two people side by side since 0.15.0: salaries and skills. After its report, or after the look back, an agent is called by salaries for 7 s, is paid and shows two seconds of joy, once per finished job; only those being paid are happy. Four are on the line at once; the others wait at their desk; a failed or stopped one is not paid. For show: neither of the two is an agent or in any count |
 | Work stations | the repository's own agents (`.claude/agents/**/*.md`) at their own desks, working or idle; helpers take the lowest free one |
 | Gate | helpers (not in `.claude/agents`) come in and leave here |
 
@@ -109,12 +109,12 @@ is more it looks again after 150 ms, and the number grows meanwhile. Checked aga
 14 looks, the most 89 MB and 25 looks (a long line is read in part twice); the slowest look took 131 ms. That was while the
 laptop held its clock down; at full speed the longest day took 5 looks and under a second.
 
-**HR's three and the shelf** (0.14.0; owner, 27 and 28 Dec 2026: one head of HR, one for salaries, one for skills, "side by side"). The room is 322 px wide. `layout()` tries every number of columns and takes the
-fewest rows and then the widest places, with the room's places at the end of the last row counted in. Of 595 cases (8 to 24 desks, 560 to 1240 px) 164 need one row more than with the small room, none fewer.
+**HR's two and the shelf** (0.14.0 with a head of HR, 322 px wide; owner, 28 Dec 2026, after asking what she does: "remove her", since 0.15.0). She had a green dot and nothing of her own to show. The room is 220 px wide. `layout()` tries every number of columns and takes the
+fewest rows and then the widest places, with the room's places at the end of the last row counted in. Of 595 cases (8 to 24 desks, 560 to 1240 px) 82 need one row less than at 322 px, none more. Salaries sits on the left: from the right desk the line of a call would run through the shelf.
 Skills shows what files prove and nothing else: `skills()` in `office/sources.js` counts `.claude/skills/*/SKILL.md` and takes the newest change (every 10 s, never opened), and `parseTab()` keeps the name and
 the time of the last `Skill` call of each open tab, never what was handed to it. Either within 20 s (`NEWS` in `office/model.js`) is work. Agents loaded 70 skills in 14 days against 203 by tabs: those
 show at the agent's desk. A skill typed as a slash command is not seen: the record does not tell it from `/model` and the like. The shelf is filled in with the words, like the board, so a new skill
-does not redraw the floor. The head is green while either of the two is, and has nothing of its own to show.
+does not redraw the floor.
 
 **Glass walls** (0.12.0; owner: "glass walls for the three rooms"). Towards the corridor the CEO's room, the cafeteria and the meeting room have glass in a light frame, as HR's room has. Each
 room's floor goes on under its wall, so the glass is seen through; the scene `work` asks at every pane whether the room's own floor lies under it and no plaster. The upper wall, with the
