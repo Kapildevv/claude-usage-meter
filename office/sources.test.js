@@ -117,7 +117,8 @@ function computer({ agents = {}, runs = [], status = 'busy', head = '', alive = 
     put(path.join(dir, `agent-${r.id}.meta.json`), JSON.stringify({ agentType: r.type, description: r.label, ...(r.finished ? { finished: true } : {}) }), r.markedAt ?? r.at)
     put(path.join(dir, `agent-${r.id}.jsonl`), `${[line({ type: 'user', timestamp: iso(r.from), message: { content: 'secret prompt' } }), ...(r.lines ?? [])].join('\n')}\n`, r.at)
   }
-  return { home, root, sub, reader: new OfficeReader({ home, alive, now: () => NOW }) }
+  // The clock of a look's budget stands still: on a busy computer a file would be left for the next look, as it should, but not here.
+  return { home, root, sub, reader: new OfficeReader({ home, alive, now: () => NOW, tick: () => 0 }) }
 }
 
 test('a snapshot: roster, tab, runs at work and just finished; old ones only as the last job', () => {

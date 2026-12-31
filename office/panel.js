@@ -67,17 +67,22 @@ class OfficePanel {
       }),
       panel.onDidChangeViewState(() => {
         this.follow()
-        if (panel.visible) this.refresh(true)
+        if (this.visible) this.refresh(true)
       }),
       panel.onDidDispose(() => this.dispose()),
     ]
-    this.timer = setInterval(() => panel.visible && this.refresh(false), TICK)
+    this.timer = setInterval(() => this.visible && this.refresh(false), TICK)
     this.follow()
+  }
+
+  // The one place that asks: a closed tab throws "Webview is disposed" even for this.
+  get visible() {
+    return !this.disposed && this.panel.visible
   }
 
   /** Watches the files while the tab is visible, and only then. */
   follow() {
-    if (this.panel.visible && !this.disposed) this.watching ??= watcher(() => this.refresh(false))
+    if (this.visible) this.watching ??= watcher(() => this.refresh(false))
     else {
       this.watching?.close()
       this.watching = undefined
@@ -95,6 +100,7 @@ class OfficePanel {
   }
 
   refresh(force) {
+    if (this.disposed) return // reads nothing, and asks Claude nothing
     try {
       const folders = (vscode.workspace.workspaceFolders ?? []).map(w => w.uri.fsPath)
       const model = buildOffice({ ...reader.snapshot({ folders, pick: this.pick }), manager: this.managed(), limits: limits?.() }, this.memory)
@@ -108,7 +114,7 @@ class OfficePanel {
       }
       // The next look shows what it found.
       clearTimeout(this.soon)
-      if (reader.catchUp()) this.soon = setTimeout(() => this.panel.visible && this.refresh(false), SOON)
+      if (reader.catchUp()) this.soon = setTimeout(() => this.visible && this.refresh(false), SOON)
     } catch (err) {
       this.sig = undefined // the next good look is sent whatever it holds, and clears the notice
       this.post({ type: 'error', message: String(err?.message ?? err) })
@@ -125,11 +131,11 @@ class OfficePanel {
 
   dispose() {
     this.disposed = true
+    if (current === this) current = undefined // first: whatever fails below, the icon can open a new tab
     clearInterval(this.timer)
     clearTimeout(this.soon)
     this.follow()
     for (const d of this.disposables) d.dispose()
-    if (current === this) current = undefined
   }
 }
 
@@ -170,7 +176,7 @@ function register(context, options) {
   reader = options?.reader ?? new OfficeReader()
   watcher = options?.follow ?? follow
   limits = options?.limits
-  const calls = { ask: q => askClaude({ ...q, places: bundled() }), changed: () => current?.panel.visible && current.refresh(false) }
+  const calls = { ask: q => askClaude({ ...q, places: bundled() }), changed: () => current?.visible && current.refresh(false) }
   huddle = options?.huddle ?? new Huddle(calls)
   manager = options?.manager ?? new Manager(calls)
   const item = vscode.window.createStatusBarItem('claudeUsageMeter.office', vscode.StatusBarAlignment.Right, 997)

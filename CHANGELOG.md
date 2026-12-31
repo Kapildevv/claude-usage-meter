@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.16.1
+
+- **Office tab: closing it works again.** After the tab was closed, the icon in the status bar only said "Webview is disposed" until the window was reloaded, and the closed tab went on
+  reading files and asking the manager's and the meetings' questions, within their daily limits. Now everything stops when the tab closes, and the icon opens a new one.
+- The **Plan** and **Robot** tabs never had this, and got the same safeguards: should anything go wrong while a tab closes, its icon still opens a new one and nothing goes on behind it.
+
 ## 0.16.0
 
 - **Office tab: laptops on the desks** in place of screens on a stand: plain silver, with no maker's mark.

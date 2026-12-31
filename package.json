@@ -2,7 +2,7 @@
   "name": "claude-usage-meter",
   "displayName": "Claude Usage Meter",
   "description": "Your Claude plan limits (5-hour, weekly and per-model weeks) in the status bar, with a Plan tab for what each Claude Code session spends them on: prompts, steps, agents, tokens and unused plugins. A Robot tab shows every open Claude Code tab at once: which are marked waiting, how full each one is, and uncommitted files per repository. An Office tab draws this repository's agents at work, idle, or talking to each other.",
-  "version": "0.16.0",
+  "version": "0.16.1",
   "publisher": "kapildevv",
   "icon": "media/icon.png",
   "galleryBanner": {

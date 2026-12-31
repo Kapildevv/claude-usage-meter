@@ -27,7 +27,8 @@ test('a worker that really crashes is still reported', async () => {
   const lines = []
   const monitor = new Monitor({ folders: () => [], log: line => lines.push(line), workerFile: require('path').join(__dirname, 'no-such-worker.js') })
   monitor.startWorker()
-  await wait(500)
+  for (let i = 0; i < 200 && !lines.length; i++) await wait(100) // a busy computer needs over a second
+  await wait(100)
   assert.equal(lines.length, 1)
   assert.match(lines[0], /Worker thread stopped|No worker thread/)
   monitor.dispose()

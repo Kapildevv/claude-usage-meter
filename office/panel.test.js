@@ -26,21 +26,37 @@ function fakeEditor(settings = {}) {
         return item
       },
       createWebviewPanel(type, title, _where, options) {
+        // As in the editor: a closed tab throws whatever it is asked, already while it tells that it was closed.
+        let closed = false
+        let visible = true
+        const open = value => {
+          if (closed) throw new Error('Webview is disposed')
+          return value
+        }
+        const webview = {
+          cspSource: 'vscode-resource:',
+          asWebviewUri: uri => `res:${uri.path}`,
+          onDidReceiveMessage: run => ((panel.say = run), gone),
+          postMessage: m => (seen.posted.push(m), Promise.resolve(true)),
+        }
         const panel = {
           type,
           title,
           options,
-          visible: true,
-          reveal: () => (seen.revealed = true),
-          dispose: () => panel.closed?.(),
-          onDidChangeViewState: run => ((panel.shift = visible => ((panel.visible = visible), run())), gone),
-          onDidDispose: run => ((panel.closed = run), gone),
-          webview: {
-            cspSource: 'vscode-resource:',
-            asWebviewUri: uri => `res:${uri.path}`,
-            onDidReceiveMessage: run => ((panel.say = run), gone),
-            postMessage: m => (seen.posted.push(m), Promise.resolve(true)),
+          get visible() {
+            return open(visible)
           },
+          get webview() {
+            return open(webview)
+          },
+          reveal: () => open((seen.revealed = true)),
+          dispose() {
+            if (closed) return
+            closed = true
+            panel.closed?.()
+          },
+          onDidChangeViewState: run => ((panel.shift = now => ((visible = now), run())), gone),
+          onDidDispose: run => ((panel.closed = run), gone),
         }
         seen.panels.push(panel)
         return panel
@@ -210,6 +226,54 @@ test('while today\'s records are read back the tab looks again soon, and not onc
     for (const d of context.subscriptions) d.dispose()
     t.mock.timers.tick(2000)
     assert.equal(looks, 6)
+  } finally {
+    Module._load = load
+    for (const d of context.subscriptions) d.dispose()
+  }
+})
+
+test('a closed tab: nothing goes on behind it, and the icon opens a new one', () => {
+  const { vscode, seen } = fakeEditor()
+  const load = Module._load
+  let calls
+  class Asked {
+    constructor(given) {
+      calls = given
+    }
+    look() {}
+  }
+  Module._load = function (request, ...rest) {
+    if (request === 'vscode') return vscode
+    const got = load.call(this, request, ...rest)
+    return request === './huddle.js' ? { ...got, Huddle: Asked } : got
+  }
+  const context = { extensionUri: { path: '/ext' }, subscriptions: [] }
+  let looks = 0
+  const reader = { everyone: () => [], snapshot: opts => (looks++, snapshot(opts.pick)), catchUp: () => false }
+  const watched = []
+  const follow = () => {
+    const w = { closed: false, close: () => (w.closed = true) }
+    watched.push(w)
+    return w
+  }
+  delete require.cache[require.resolve('./panel.js')] // it holds the editor of the test before
+  try {
+    require('./panel.js').register(context, { reader, manager: { look: () => undefined }, follow })
+    const click = seen.commands.get('claudeUsageMeter.showOffice')
+    click()
+    seen.panels[0].say({ type: 'ready' })
+    calls.changed() // an answer came while the tab was open: shown at once
+    assert.equal(looks, 2)
+
+    seen.panels[0].dispose() // the user closes the tab
+    assert.deepEqual(watched.map(w => w.closed), [true])
+    calls.changed() // the answer to a question asked before that
+    assert.equal(looks, 2)
+
+    click()
+    assert.deepEqual([seen.panels.length, seen.revealed, watched.map(w => w.closed)], [2, undefined, [true, false]])
+    seen.panels[1].say({ type: 'ready' })
+    assert.equal(looks, 3)
   } finally {
     Module._load = load
     for (const d of context.subscriptions) d.dispose()

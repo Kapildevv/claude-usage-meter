@@ -55,17 +55,22 @@ class PlanPanel {
     panel.webview.html = html(panel.webview, context.extensionUri)
     this.disposables = [
       panel.webview.onDidReceiveMessage(m => this.onMessage(m)),
-      panel.onDidChangeViewState(() => panel.visible && this.refresh(true)),
+      panel.onDidChangeViewState(() => this.visible && this.refresh(true)),
       panel.onDidDispose(() => this.dispose()),
-      monitor.onChange(() => panel.visible && this.refresh(false)),
+      monitor.onChange(() => this.visible && this.refresh(false)),
     ]
     // A slow tick: forced redraws for the timers, and a poll only if the folder watch failed.
     this.timer = setInterval(() => {
-      if (!panel.visible) return
+      if (!this.visible) return
       const force = Date.now() - this.lastPost > FORCE_EVERY
       if (force || !this.monitor.watching) this.refresh(force)
       else this.postLive()
     }, TICK)
+  }
+
+  // The one place that asks: a closed tab throws "Webview is disposed" even for this.
+  get visible() {
+    return !this.disposed && this.panel.visible
   }
 
   // Sessions moving in any project in the last 15 minutes: stats and one cached tail read each.
@@ -200,9 +205,9 @@ class PlanPanel {
 
   dispose() {
     this.disposed = true
+    if (current === this) current = undefined // first: whatever fails below, the icon can open a new tab
     clearInterval(this.timer)
     for (const d of this.disposables) d.dispose()
-    if (current === this) current = undefined
   }
 }
 
@@ -238,7 +243,7 @@ function register(context, monitor, limits) {
 
 // The status bar moved: the open tab's limits card follows.
 function limitsChanged() {
-  if (current?.panel.visible) current.postLimits(false)
+  if (current?.visible) current.postLimits(false)
 }
 
 module.exports = { register, limitsChanged }

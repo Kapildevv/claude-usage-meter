@@ -240,7 +240,7 @@ Everything else is read from files on your machine, and nothing is sent anywhere
 The source is at <https://github.com/Kapildevv/claude-usage-meter>, the mod for Claude Code at
 <https://github.com/Kapildevv/claude-usage-meter-mod>. Nothing has to be built and nothing has to be installed first.
 
-1. Run the tests: `node --test format.test.js office/*.test.js plan/*.test.js robot/*.test.js`
+1. Run the tests: `node --test *.test.js office/*.test.js plan/*.test.js robot/*.test.js`
 2. Pack it: `npx @vscode/vsce package`
 3. Install it: `code --install-extension claude-usage-meter-<version>.vsix`, then **Developer: Reload Window**. Reloading ends Claude Code tabs that
    are running in that window.

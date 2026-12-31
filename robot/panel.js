@@ -42,10 +42,15 @@ class RobotPanel {
     this.disposables = [
       // The only message the page may send. Anything else is dropped.
       panel.webview.onDidReceiveMessage(m => m?.type === 'ready' && this.refresh(true)),
-      panel.onDidChangeViewState(() => panel.visible && this.refresh(true)),
+      panel.onDidChangeViewState(() => this.visible && this.refresh(true)),
       panel.onDidDispose(() => this.dispose()),
     ]
-    this.timer = setInterval(() => panel.visible && this.refresh(false), TICK)
+    this.timer = setInterval(() => this.visible && this.refresh(false), TICK)
+  }
+
+  // The one place that asks: a closed tab throws "Webview is disposed" even for this.
+  get visible() {
+    return !this.disposed && this.panel.visible
   }
 
   async refresh(force) {
@@ -85,9 +90,9 @@ class RobotPanel {
 
   dispose() {
     this.disposed = true
+    if (current === this) current = undefined // first: whatever fails below, the icon can open a new tab
     clearInterval(this.timer)
     for (const d of this.disposables) d.dispose()
-    if (current === this) current = undefined
   }
 }
 

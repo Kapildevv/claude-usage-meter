@@ -3,7 +3,7 @@
 Read first: `docs/office-tab-design.md`, `office/sources.js`, `office/model.js`, `media/office.js`, `media/office.css`.
 0.10.0 is committed and pushed (public: github.com/Kapildevv/claude-usage-meter). 0.11.0 and 0.12.0 are committed on `main` since 27 Dec 2026, each as its own commit, with the
 owner's word. 0.13.0, 0.14.0 and 0.15.0 followed on 28 Dec 2026 in the same way. 0.16.0 followed on 29 Dec 2026, was installed in
-both of the owner's editors and pushed with the five before it. The next push needs the owner's word again: the repository is public.
+both of the owner's editors and pushed with the five before it; 0.16.1 on 31 Dec 2026 in the same way. The next push needs the owner's word again: the repository is public.
 
 ## Measured on this computer, 26 Dec 2026
 - Commands of agents, all 1,088 records, 40,126 calls: 310 took over 5 min, 77 over 10, 37 over 12, 9 over 20, none over 30
@@ -32,7 +32,7 @@ both of the owner's editors and pushed with the five before it. The next push ne
 - The owner, 26 Dec 2026: no Gemini, Claude Code only, in VS Code and Antigravity IDE. No full 3D: a finer picture.
 
 ## How to check
-- `node --test format.test.js office/*.test.js plan/*.test.js robot/*.test.js` (all pass at 0.11.0)
+- `node --test *.test.js office/*.test.js plan/*.test.js robot/*.test.js` (all pass at 0.11.0)
 - `node tools/office-look.js <this folder> <empty folder> [calls|back|coffee|huddle|manager|work|real]`: pictures, and a check of who walks, talks, drinks, is happy and does what. Seven scenes, each with an
   empty folder of its own: three at a time side by side (20 s each). All at once made `calls` fail, which measures two seconds. On the graphics card (`GPU=1`) it is no faster, and four at once hung. The unit tests cannot see a page error. A motion check needs the
   moment in the middle: an end-state check passed while figures jumped.
@@ -195,6 +195,17 @@ required; she only showed a green dot while one of the other two was at work. Sa
 - 222 unit tests pass, and the seven scenes by day and at HOUR=22, `coffee` with SLOW=6 alone at both hours.
 - `coffee` failed in 3 of 5 runs first ("walks up with the face to us", one agent, one spot). It was the check again, not the walk: a sidestep of 12 px between two ways up. `tools/walk-check.js` says
   how, and a test has it. The one unexplained complaint of 0.14.0 at night may have been the same.
+
+**0.16.1, done on 31 Dec 2026 (committed, pushed and installed in both of the owner's editors the same day).** The owner: "I usually see webview is disposed", then "ensure that I will not get this error again".
+- Closing the tab ran `dispose()`, which ran `follow()`, which asked the closed tab whether it was visible. The editor throws there, so the rest of the clean-up never ran: the watcher
+  went on, `current` still named the dead tab, and the icon only gave the error until the window was reloaded. In the code since the watcher came (0.10.0 at the latest).
+- The closed tab also went on asking Claude, within the daily limits: about 70 questions from 28 to 31 Dec 2026, by the editor's log, one error for each answer.
+- The tests had missed it because their stand-in answered after it was closed. It throws now, as the editor does. `tools/office-ide.js` closes the tab and opens it again, and reads the editor's log.
+- In each of the three tabs one getter, `visible`, asks the editor, after looking whether the tab was closed. A closing tab lets go of its icon before anything else, so a clean-up that breaks cannot
+  bind the icon to a dead tab. A closed Office tab reads nothing and asks Claude nothing, whoever still calls it.
+- `closed-tab.test.js` closes every tab while it reads, with timers and watchers left over and with a clean-up that breaks. A new folder with a `panel.js` fails it until it is added there, and so does a
+  second place that asks `panel.visible`. Each safeguard was taken out in turn: the test noticed all ten times.
+- Two older tests failed on a busy computer and do not any more: one waited 500 ms for a crash that takes up to 1.2 s to be reported, one let the time budget of a look run on the real clock.
 
 1. **The limits on the wall board.** The board in the meeting room (`furniture()` in `media/office.js`; two meaningless lines today) shows the 5-hour and the weekly limit as two bars with their
    numbers, from `~/.claude/usage-meter/latest.json`, which the status bar already reads: reuse that reading, add no second one. The board is 82 by 21 px and the wall 32 px high, so it grows
