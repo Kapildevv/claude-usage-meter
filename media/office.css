@@ -9,7 +9,8 @@
   --wood: color-mix(in srgb, #a9764a 72%, var(--bg));
   --dark: color-mix(in srgb, var(--fg) 62%, var(--bg));
 }
-.office main { max-width: 1240px; }
+.office main { max-width: none; }
+.office .top, #sheet { max-width: 1240px; } /* the sheet's own pixels: at 150% it may be half as wide again */
 .office .top { display: flex; gap: 8px 18px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
 .office h1 { margin: 0; }
 .office select {
@@ -23,6 +24,14 @@
 .count.working i { background: var(--work); }
 .count.waiting i { background: var(--wait); }
 .count.waiting { font-weight: 600; }
+.count.away i { background: none; border: 1.5px solid var(--muted); }
+.zoom { display: inline-flex; margin-left: auto; border: 1px solid var(--vscode-dropdown-border, var(--line)); border-radius: 4px; overflow: hidden; }
+.zoom button { min-width: 30px; padding: 4px 8px; border: 0; background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground); cursor: pointer; line-height: 1.2; }
+.zoom button + button { border-left: 1px solid var(--vscode-dropdown-border, var(--line)); }
+.zoom button:hover:enabled { background: var(--hover); }
+.zoom button:disabled { opacity: 0.45; cursor: default; }
+.zoom button:focus-visible { outline-offset: -2px; }
+#size { min-width: 52px; font-variant-numeric: tabular-nums; }
 #note { margin: 0 0 12px; color: var(--muted); }
 #fault { margin: 0 0 12px; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--wait); }
 

@@ -1,9 +1,9 @@
 // node tools/office-look.js <this folder> <empty folder>: plays the office with made-up agents in a real browser, takes
 // pictures, and fails on what the unit tests cannot see: a page error, a name nobody can read, someone walking for a talk
 // that is a phone call, two ends of a call with different numbers, joy for someone who is not being paid, a cup that comes from
-// nowhere, a desk that shows other work than its agent's, a name lost in the dark, a wall board that shows other limits than were read, a pile of folders that is not its agent's, a shelf in HR's room with other skills than were read. SCALE=2: finer pictures. The page's clock stands at
-// 11:00 (HOUR=22 for another); the scene `work` has hours of its own. SLOW=6: the page gets a sixth of the processor, as on a busy computer. A third argument plays one scene only: calls, back, coffee, huddle, manager, work or real. Three at a time side by side,
-// each with an empty folder of its own; all six at once are too much for `calls`, which measures two seconds.
+// nowhere, a desk that shows other work than its agent's, a name lost in the dark, a wall board that shows other limits than were read, a pile of folders that is not its agent's, a shelf in HR's room with other skills than were read, someone in the office who has nothing to do there, a size that is not the one asked for. SCALE=2: finer pictures. The page's clock stands at
+// 11:00 (HOUR=22 for another); the scene `work` has hours of its own. SLOW=6: the page gets a sixth of the processor, as on a busy computer. A third argument plays one scene only: calls, back, coffee, huddle, manager, work, zoom or real. Three at a time side by side,
+// each with an empty folder of its own; all of them at once are too much for `calls`, which measures two seconds.
 const fs = require('fs')
 const path = require('path')
 const [, , X, T, only] = process.argv
@@ -38,6 +38,10 @@ const LIMITS = () => ({ five: { percent: 18, resetsAt: inTime(4.21 * HOURS) }, w
 
 const SKILLS = { count: 17, changed: { name: 'ship', at: Date.now() - 50 * HOURS }, loaded: { name: 'store-checks', at: Date.now() - 4 * 60e3 } }
 
+/** These are done with their job and wait for the others of the set: one that was given in the same moment is still going on. */
+const WAIT = (o, names, long = 'general-purpose') => ({ past: names.map((n, i) => o.run(`d${i}`, n, `Part ${i + 1}`, { state: 'done', endedAt: NOW - 300e3 })), runs: long ? [o.run('long', long, 'Build the rest')] : [] })
+const TEAM = roster.slice(1).map(a => a.name)
+
 /** An office of its own clock: `look` moves the clock and gives the model for these runs. */
 function office(repo = 'shop-app') {
   const memory = {}
@@ -52,8 +56,8 @@ function office(repo = 'shop-app') {
 
 ;(async () => {
   const browser = await chromium.launch({ args: process.env.GPU === '1' ? ['--use-angle=d3d11', '--force_high_performance_gpu', '--ignore-gpu-blocklist'] : [] })
-  const open = async (theme, width, still, hour = +(process.env.HOUR || 11)) => {
-    const p = await browser.newPage({ viewport: { width, height: 900 }, deviceScaleFactor: +process.env.SCALE || 1 })
+  const open = async (theme, width, still, hour = +(process.env.HOUR || 11), from = browser) => {
+    const p = await from.newPage({ viewport: { width, height: 900 }, deviceScaleFactor: +process.env.SCALE || 1 })
     if (still) await p.emulateMedia({ reducedMotion: 'reduce' })
     // Only the hour the light goes by: the time itself stays right.
     await p.addInitScript(h => { Date.prototype.getHours = () => Math.floor(h); Date.prototype.getMinutes = () => Math.round((h % 1) * 60) }, hour)
@@ -138,12 +142,24 @@ function office(repo = 'shop-app') {
     const fixer = o.run('r1', 'code-fixer', 'Fix the sign-out leftovers', { tool: 'Edit' })
     await send(p, o.look(0, { runs: [fixer] }))
     await p.waitForTimeout(400)
+    const inside = () => p.evaluate(() => [...document.querySelectorAll('.fig:is([data-kind=staff], [data-kind=helper])')].map(f => f.querySelector('.name').textContent).sort())
+    same('only whoever is at work is in, and is there at once', [await inside(), (await see(p)).walking], [['code-fixer'], []])
+    const empty = () => p.evaluate(() => {
+      const d = [...document.querySelectorAll('.desk')].find(x => x.querySelector('.label').textContent === 'researcher')
+      return [d.title.split('\n'), getComputedStyle(d.querySelector('.label')).display !== 'none', document.querySelector('#counts').textContent]
+    })
+    same('a desk whose owner is away', await empty(), [['researcher is away and comes in for a job or a meeting', (await empty())[0][1], 'researcher does its part'], true, '1 working10 away'])
+    check(/^Last job: Compare stores, .+ ago$/.test((await empty())[0][1]), `the last job on an empty desk: ${(await empty())[0][1]}`)
     await shot(p, `1-start-${theme}`)
     const qa = o.run('r2', 'qa-tester', 'Check the sign-out', { startedAt: o.now + 100 })
     await send(p, o.look(1000, { runs: [fixer, qa] }))
     await p.waitForTimeout(500)
     let s = await see(p)
-    same('a job by phone: nobody walks', s.walking, [])
+    same('a job: only whoever got it walks', s.walking, ['qa-tester'])
+    const way = await p.evaluate(() => { const f = document.querySelector('.walking'); const [a, b] = [f.getBoundingClientRect(), document.querySelector('#stage').getBoundingClientRect()]; return { left: a.x - b.x, up: (b.bottom - a.y) / b.height, name: getComputedStyle(f.querySelector('.name')).display } })
+    check(way.left < 120 && way.up < 0.6 && way.name === 'none', `a job: in by the gate, without a name on the way: ${JSON.stringify(way)}`)
+    await settled(p)
+    s = await see(p)
     same('a job by phone', [s.phones['qa-tester'], s.phones.ceo, s.lines], ['CEO', '', 0])
     await shot(p, `2-job-by-phone-${theme}`)
     const say = to => ({ at: o.now + 11e3, to })
@@ -185,6 +201,12 @@ function office(repo = 'shop-app') {
     await p.waitForTimeout(2200)
     const joys = await p.evaluate(() => Object.fromEntries(Object.entries(joys).filter(([, j]) => j.from).map(([k, j]) => [k, j.ms])))
     check(Object.keys(joys).length === 1 && Math.abs(joys['qa-tester'] - 2000) < 150, `two seconds of joy: ${JSON.stringify(joys)}`)
+    // Paid, and nothing more to do: out by the gate. The desk keeps its plate.
+    await send(p, o.look(8000, { runs: [fixer, ended] }))
+    await p.waitForTimeout(300)
+    same('after the pay it leaves', (await see(p)).walking, ['qa-tester'])
+    await settled(p)
+    same('and is away', [await inside(), await p.evaluate(() => [...document.querySelectorAll('.desk .label')].some(n => n.textContent === 'qa-tester'))], [['code-fixer'], true])
     await p.close()
     return { calls: n, joys }
   }
@@ -206,6 +228,7 @@ function office(repo = 'shop-app') {
     await settled(p)
     const s = await see(p)
     same('face to face: no phones, no lines', [s.phones, s.lines, s.meeting, s.joy], [{}, 0, 5, []])
+    same('and the top says so', await p.evaluate(() => [...document.querySelectorAll('.count')].map(n => n.textContent)), ['0 working', '3 in the meeting', '8 away'])
     await covered(p, `look back ${theme} ${width}`)
     await shot(p, `5-look-back-${theme}`)
     await send(p, o.look(HUDDLE, { past, runs: [last] }))
@@ -213,6 +236,7 @@ function office(repo = 'shop-app') {
     const happy = await p.waitForFunction(() => { const n = [...document.querySelectorAll('.joy .name')].map(e => e.textContent); return n.length && n }, undefined, { timeout: 8000 })
     same('then the pay, once back at the desk', await happy.jsonValue(), ['qa-tester'])
     await settled(p)
+    same('and the others, who had been paid, have left', await p.evaluate(() => [...document.querySelectorAll('.fig:is([data-kind=staff], [data-kind=helper])')].map(f => f.querySelector('.name').textContent)), ['qa-tester'])
     const words = await p.evaluate(() => document.querySelector('#set').textContent)
     const why = async found => {
       await send(p, { ...m, review: { ...m.review, found } })
@@ -257,7 +281,8 @@ function office(repo = 'shop-app') {
   const fetch = async (theme, hour) => {
     const p = await open(theme, 960, false, hour)
     const o = office()
-    await send(p, o.look(0, {}))
+    const team = WAIT(o, TEAM)
+    await send(p, o.look(0, team))
     await p.waitForTimeout(300)
     await p.evaluate(() => {
       window.trail = {}
@@ -288,7 +313,7 @@ function office(repo = 'shop-app') {
       await moment('the machine', '.brewing', 400, () => cafe('12-machine'))
       await moment('someone with a cup', '.served.walking', 150, () => cafe('13-with-a-cup'))
     }
-    await send(p, o.look(3 * 60e3, {})) // three minutes later all the drinkers are others: a queue
+    await send(p, o.look(3 * 60e3, team)) // three minutes later all the drinkers are others: a queue
     await shots()
     await p.waitForFunction(() => !document.querySelector('.walking, .queueing'), undefined, { timeout: 25000 })
     const trail = await p.evaluate(() => (cancelAnimationFrame(filming), trail))
@@ -376,7 +401,9 @@ function office(repo = 'shop-app') {
     const o = office()
     const tools = { 'code-fixer': 'Edit', 'code-reviewer': 'Read', 'data-analyst': 'Bash', 'flutter-architect': 'Grep', 'qa-tester': undefined, 'release-engineer': 'mcp__site__open', 'reconciliation-expert': 'PowerShell' }
     const runs = Object.entries(tools).map(([name, tool], i) => o.run(`w${i}`, name, `Job of ${name}`, { tool }))
-    await send(p, o.look(0, { runs }))
+    // The rest of the team is done with its part and waits.
+    const { past } = WAIT(o, TEAM.filter(n => !(n in tools)), false)
+    await send(p, o.look(0, { runs, past }))
     // What appears is moved and faded in. A busy computer starts that late: wait for the end of it, not for a time.
     const ready = async () => {
       await p.waitForTimeout(150)
@@ -403,7 +430,7 @@ function office(repo = 'shop-app') {
     const wall = async limits => {
       if (limits !== 'as it is') {
         o.limits = limits
-        await send(p, o.look(0, { runs }))
+        await send(p, o.look(0, { runs, past }))
         await p.waitForTimeout(120)
       }
       return p.evaluate(() => {
@@ -456,7 +483,7 @@ function office(repo = 'shop-app') {
     const piles = async done => {
       if (done) {
         o.done = done
-        await send(p, o.look(0, { runs }))
+        await send(p, o.look(0, { runs, past }))
         await p.waitForTimeout(120)
       }
       return p.evaluate(() => {
@@ -487,7 +514,7 @@ function office(repo = 'shop-app') {
     // loaded a moment ago, skills reads one; salaries has nothing to do with it. The shelf follows without the floor being drawn again.
     const hr = async skills => {
       o.skills = skills
-      await send(p, o.look(0, { runs }))
+      await send(p, o.look(0, { runs, past }))
       await p.waitForTimeout(120)
       await ready()
       return p.evaluate(() => {
@@ -564,18 +591,18 @@ function office(repo = 'shop-app') {
     check(poor[0].contrast >= 4.5, `${where}: hard to read: ${JSON.stringify(poor.filter(w => w.contrast < 4.5))}`)
     // Another tool, then a talk: the picture follows at once, and on the phone no hand is left for a book.
     const next = runs.map(r => (r.type === 'data-analyst' ? { ...r, tool: 'Read', messages: [{ at: o.now + 1000, to: 'code-reviewer' }] } : r))
-    await send(p, o.look(1000, { runs: next }))
+    await send(p, o.look(1000, { runs: next, past }))
     await ready()
     let now = await props()
     same(`${where}: on the phone`, [now['data-analyst'], now['code-reviewer']], [undefined, undefined])
-    await send(p, o.look(MEET + 1000, { runs: next }))
+    await send(p, o.look(MEET + 1000, { runs: next, past }))
     await ready()
     now = await props()
     same(`${where}: from a command to a file`, [now['data-analyst'], now['code-reviewer']], [['book'], ['book']])
     // A helper comes in by the gate: its desk stays dark and shut until it sits there.
     const all = still ? next : [...next, o.run('w9', 'Explore', 'Look around', { startedAt: o.now - 60e3 })]
     if (!still) {
-      await send(p, o.look(1000, { runs: all }))
+      await send(p, o.look(1000, { runs: all, past }))
       await p.waitForTimeout(300)
       const desk = () => p.evaluate(() => { const d = [...document.querySelectorAll('.desk')].find(x => x.querySelector('.label').textContent === 'Look around'); return [d?.classList.contains('on'), d?.dataset.act] })
       same(`${where}: nobody there yet`, await desk(), [false, ''])
@@ -585,7 +612,7 @@ function office(repo = 'shop-app') {
     // By night the only tab waits for you: its CEO stands in the light, like whoever is in a room that is lit. Only those who sit idle at a desk are in the dark.
     if (night) {
       o.manager = { ...o.manager, say: 'facts', facts: [{ kind: 'waits', repo: 'shop-app', who: CEO.title, needs: 'a permission' }] }
-      await send(p, o.look(1000, { runs: all, tabs: [{ ...CEO, status: 'waiting', waitingFor: 'permission prompt' }] }))
+      await send(p, o.look(1000, { runs: all, past, tabs: [{ ...CEO, status: 'waiting', waitingFor: 'permission prompt' }] }))
       await settled(p)
       await ready()
       const seen = await p.evaluate(() => {
@@ -596,10 +623,10 @@ function office(repo = 'shop-app') {
           ceo: [ceo.dataset.state, dim(ceo) ? 'dimmed' : 'bright', +getComputedStyle(document.querySelector('.pool[data-for="ceo:0"]')).opacity > 0.05 ? 'light on' : 'light off'],
           dimmedInTheLight: figs.filter(f => ['cafe', 'meeting'].includes(f.dataset.place) && dim(f)).map(f => f.querySelector('.name').textContent),
           inTheCafe: figs.filter(f => f.dataset.place === 'cafe').length > 0,
-          idleAtDesksDimmed: figs.filter(f => f.dataset.place === 'desk' && f.dataset.lit === 'off').every(dim),
+          idleAtDesks: [...new Set(figs.filter(f => f.dataset.place === 'desk' && f.dataset.lit === 'off').map(f => (dim(f) ? 'dimmed' : 'bright')))],
         }
       })
-      same(`${where}: who is in the dark`, seen, { ceo: ['waiting', 'bright', 'light on'], dimmedInTheLight: [], inTheCafe: true, idleAtDesksDimmed: true })
+      same(`${where}: who is in the dark`, seen, { ceo: ['waiting', 'bright', 'light on'], dimmedInTheLight: [], inTheCafe: true, idleAtDesks: ['dimmed'] })
       await shot(p, `16-waits-at-night-${theme}`)
     }
     await p.close()
@@ -656,7 +683,8 @@ function office(repo = 'shop-app') {
   /** A coffee: the cup goes up level, is tilted only at the lips, and nobody drinks in step with the next one. */
   const coffee = async theme => {
     const p = await open(theme, 960)
-    await send(p, office().look(0, {}))
+    const o = office()
+    await send(p, o.look(0, WAIT(o, TEAM)))
     await p.waitForTimeout(400)
     const path = await p.evaluate(() => {
       const figs = [...document.querySelectorAll('.fig[data-place=cafe]')]
@@ -694,6 +722,114 @@ function office(repo = 'shop-app') {
     await p.close()
   }
 
+  /**
+   * The size of this tab: by its buttons and by Ctrl and the wheel, kept by the panel, with the floor laid out again for the room that is left.
+   * `old`: in a browser with the old rules for zoom, as Antigravity (Chrome 142) has them: what lies in the sheet is told in its own pixels there.
+   */
+  const zoom = async (theme, width, old) => {
+    const own = old && (await chromium.launch({ args: ['--disable-blink-features=StandardizedBrowserZoom'] }))
+    const p = await open(theme, width, false, undefined, own || browser)
+    const o = office()
+    o.manager = { ...o.manager, say: 'word', word: { text: 'All calm.', at: Date.now() - 60e3 } }
+    const runs = [o.run('r1', 'code-fixer', 'Fix the sign-out leftovers', { tool: 'Edit' }), o.run('r2', 'data-analyst', 'Count', { messages: [{ at: NOW, to: 'flutter-architect' }] }), o.run('r3', 'flutter-architect', 'Draw')]
+    const { past } = WAIT(o, ['qa-tester', 'researcher'], false)
+    const size = () => p.evaluate(() => {
+      const [stage, sheet, row, wrap, main, top] = ['#stage', '#sheet', '.zoom', '.floorwrap', 'main', '.top'].map(q => document.querySelector(q))
+      const range = document.createRange()
+      const said = document.querySelector('.say .words').firstChild
+      const broken = [...said.data.matchAll(/\S+/g)].filter(w => (range.setStart(said, w.index), range.setEnd(said, w.index + w[0].length), range.getClientRects().length > 1)).map(w => w[0])
+      // How large the sheet is on the screen is measured at the box around it, which has the screen's pixels under the old rules and the new ones.
+      const high = main.getBoundingClientRect().bottom - top.getBoundingClientRect().bottom - parseFloat(getComputedStyle(top).marginBottom)
+      return { level: document.querySelector('#size').textContent, scale: +(high / sheet.offsetHeight).toFixed(2), floor: stage.offsetWidth, room: wrap.clientWidth, main: main.clientWidth, buttons: Math.round(row.getBoundingClientRect().height), broken,
+        off: [...document.querySelectorAll('.zoom button:disabled')].map(b => b.id), pageWide: document.documentElement.scrollWidth > innerWidth, floorScrolls: wrap.scrollWidth > wrap.clientWidth, window: [innerWidth, devicePixelRatio], floors: document.querySelectorAll('.floor').length }
+    })
+    const told = () => p.evaluate(() => sent.splice(0).filter(m => m.type === 'zoom').map(m => m.level))
+    await send(p, o.look(0, { runs, past }))
+    await p.waitForTimeout(300)
+    const usual = await size()
+    same(`zoom ${width}: as it was`, [usual.level, usual.scale, usual.off], ['100%', 1, []])
+    for (const level of [50, 80, 125, 150, 200]) {
+      await p.evaluate(l => window.postMessage({ type: 'zoom', level: l }, '*'), level) // as the panel tells it
+      await p.waitForTimeout(250)
+      const s = await size()
+      const room = Math.min(1240, s.main / (level / 100))
+      const fits = Math.max(560, Math.floor(room))
+      check(s.level === `${level}%` && s.scale === level / 100 && Math.abs(s.room - room) <= 1 && Math.abs(s.floor - fits) <= 1, `zoom ${width} to ${level}%: ${JSON.stringify(s)}, a floor of ${fits} fits`)
+      same(`zoom ${width} to ${level}%: words broken in the bubble`, s.broken, [])
+      same(`zoom ${width} to ${level}%: the buttons keep their size, the window its own, and one floor is there`, [s.buttons, s.window, s.floors, s.off], [usual.buttons, usual.window, 1, level === 50 ? ['smaller'] : level === 200 ? ['larger'] : []])
+      check(!s.pageWide && s.floorScrolls === room < 559, `zoom ${width} to ${level}%: what does not fit is scrolled in the floor's own frame: ${JSON.stringify(s)}`)
+      await covered(p, `zoom ${theme} ${width} ${level}%`)
+      // Everyone stands at their own desk, whatever the size: feet and desk are measured on the screen.
+      const off = await p.evaluate(() => [...document.querySelectorAll('.fig[data-place=desk]')].map(f => {
+        const d = [...document.querySelectorAll('.desk')].find(x => x.querySelector('.label').textContent === f.querySelector('.name').textContent).getBoundingClientRect()
+        const r = f.querySelector('.who').getBoundingClientRect()
+        return Math.abs(r.x + r.width / 2 - d.x - d.width / 2)
+      }))
+      check(off.length >= 4 && off.every(x => x < 3), `zoom ${width} to ${level}%: not at their desks: ${off.map(Math.round)}`)
+      if (level !== 125) await shot(p, `20-zoom-${level}-${theme}-${width}${old ? '-old' : ''}`)
+    }
+    same(`zoom ${width}: what the panel tells is not told back`, await told(), [])
+    await p.click('#smaller')
+    await p.click('#size')
+    await p.click('#larger')
+    same(`zoom ${width}: the buttons`, [await told(), (await size()).level], [[175, 100, 110], '110%'])
+    await p.click('#size')
+    // Ctrl and the wheel, over the floor; the wheel alone goes on scrolling.
+    const stage = await p.locator('#stage').boundingBox()
+    await p.mouse.move(stage.x + 300, stage.y + 300)
+    await told()
+    await p.keyboard.down('Control')
+    for (const by of [-100, -100, 100]) await p.mouse.wheel(0, by)
+    await p.waitForTimeout(200)
+    await p.keyboard.up('Control')
+    const turnedTo = await size()
+    same(`zoom ${width}: Ctrl and the wheel`, [await told(), turnedTo.level, turnedTo.window], [[110, 125, 110], '110%', usual.window])
+    await p.setViewportSize({ width, height: 500 })
+    await p.evaluate(() => scrollTo(0, 0))
+    await p.mouse.wheel(0, 200)
+    await p.waitForTimeout(300)
+    same(`zoom ${width}: the wheel alone scrolls`, [await told(), (await size()).level, await p.evaluate(() => scrollY > 100)], [[], '110%', true])
+    // What lies under the mouse stays near it.
+    const under = () => p.evaluate(y => { const [m, t] = ['main', '.top'].map(q => document.querySelector(q).getBoundingClientRect().bottom); return (y - t) / (m - t) }, 250)
+    await p.mouse.move(stage.x + 300, 250)
+    const before = await under()
+    await p.keyboard.down('Control')
+    await p.mouse.wheel(0, -100)
+    await p.waitForTimeout(200)
+    await p.keyboard.up('Control')
+    check(Math.abs((await under()) - before) < 0.01, `zoom ${width}: the place under the mouse went from ${before.toFixed(3)} to ${(await under()).toFixed(3)} of the page`)
+    await p.setViewportSize({ width, height: 900 })
+    // Someone comes in while it is larger and is called into a meeting half way: no jump, and it ends where it should.
+    await p.evaluate(() => {
+      window.path = []
+      const step = () => {
+        const f = [...document.querySelectorAll('.fig')].find(x => x.querySelector('.name').textContent === 'handoff-writer')
+        const s = document.querySelector('#stage').getBoundingClientRect()
+        const r = f?.getBoundingClientRect()
+        if (r) path.push([document.timeline.currentTime, r.x - s.x, r.y - s.y]) // the picture's own time: a busy page draws late
+        window.filming = requestAnimationFrame(step)
+      }
+      step()
+    })
+    const late = o.run('r9', 'handoff-writer', 'Write it down', { startedAt: o.now - 60e3 })
+    await send(p, o.look(1000, { runs: [...runs, late], past }))
+    await p.waitForTimeout(700)
+    const pair = ['r9', 'r10'].map((id, i) => o.run(id, ['handoff-writer', 'release-engineer'][i], 'Write it down', { startedAt: o.now }))
+    await send(p, o.look(500, { runs: [...runs, ...pair], past }))
+    await settled(p)
+    const walked = await p.evaluate(() => {
+      cancelAnimationFrame(filming)
+      const f = [...document.querySelectorAll('.fig')].find(x => x.querySelector('.name').textContent === 'handoff-writer')
+      const s = document.querySelector('#stage')
+      const scale = +(s.getBoundingClientRect().width / s.offsetWidth).toFixed(2)
+      // 230 px a second, and up to 400 on the longest ways, which take 4.5 s at most. What is more than that in one step is a jump.
+      return { place: f.dataset.place, pictures: path.length, scale, jump: Math.round(Math.max(...path.slice(1).map(([t, x, y], i) => Math.hypot(x - path[i][1], y - path[i][2]) / scale - (400 * (t - path[i][0])) / 1000))) }
+    })
+    check(walked.place === 'meeting' && walked.pictures > 30 && walked.scale === (old ? 1 : 1.25) && walked.jump < 10, `zoom ${width}: the way in: ${JSON.stringify(walked)}`)
+    await p.close()
+    await own?.close()
+  }
+
   const scenes = {
     calls: () => [calls('dark', 960), calls('light', 1240)],
     back: () => [lookBack('dark', 960), lookBack('light', 860)],
@@ -701,6 +837,7 @@ function office(repo = 'shop-app') {
     manager: () => [manager('dark', 900), manager('light', 560), manager('light', 1240)],
     huddle: () => [huddle('dark', 960), huddle('light', 860, true)],
     work: () => [work('dark', 11), work('dark', 22), work('light', 11), work('light', 22), work('light', 18.25, true)],
+    zoom: () => [zoom('dark', 1000), zoom('light', 700), zoom('light', 1700), zoom('dark', 800, true)],
     real: () => [real('light', 0, 1000), real('dark', 1, 900)],
   }
   const [first] = await Promise.all(Object.entries(scenes).flatMap(([name, play]) => (!only || only === name ? play() : [])))

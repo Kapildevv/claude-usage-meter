@@ -17,15 +17,37 @@ owner on 26 Dec 2026: one short question to Claude after a set of jobs (0.9.0, "
 | Place | Who |
 |---|---|
 | CEO office | one CEO for all open Claude tabs of the repository (owner, 26 Dec 2026: "I do not want more than one ceo at a time even if more than 1 tab is open"); raised hand and amber "!" when any of them waits for you, green dot when any works. The tabs are in its tooltip, those that wait also at the top of the page |
-| Cafeteria | up to four idle agents at a time, one going and one coming back each minute; for show, no data behind it. Whoever goes walks to the machine, waits in line, has a cup made (2.6 s) and takes it to their place (owner, 26 Dec 2026). Nobody shows a name on the way there or back (0.13.0): names lay over each other for up to 2.2 s, and the desk keeps the name |
+| Cafeteria | up to four of those who wait for the others (0.17.0; before that, of all who were idle), by a turn that goes round the whole team with the clock; for show, no data behind it. Whoever goes walks to the machine, waits in line, has a cup made (2.6 s) and takes it to their place (owner, 26 Dec 2026). Nobody shows a name on the way there or back (0.13.0): names lay over each other for up to 2.2 s, and the desk keeps the name |
 | Corridor | the office manager at its right end, seated behind a reception counter, with a speech bubble; in no count |
 | Meeting room | huddles only. The biggest room, a chair for everyone (owner, 26 Dec 2026); it grows for helpers and never shrinks, or everything below would jump. A huddle is: two or more jobs of one tab given within 2 s of each other, two or more reports within 2 s, or the look back on a set of jobs. The CEO joins, unless the tab that gave the jobs waits for the user |
 | HR | a room in the corner at the bottom right, against two walls, in the place of the last desks (owner, 26 Dec 2026: "no one has to walk out for salary"; "attach it to a wall, so that there is more space for other agents"). Two people side by side since 0.15.0: salaries and skills. After its report, or after the look back, an agent is called by salaries for 7 s, is paid and shows two seconds of joy, once per finished job; only those being paid are happy. Four are on the line at once; the others wait at their desk; a failed or stopped one is not paid. For show: neither of the two is an agent or in any count |
-| Work stations | the repository's own agents (`.claude/agents/**/*.md`) at their own desks, working or idle; helpers take the lowest free one |
-| Gate | helpers (not in `.claude/agents`) come in and leave here |
+| Work stations | the repository's own agents (`.claude/agents/**/*.md`) at their own desks, while they are in (see "Who is in"); a desk is kept for whoever is away, and helpers take the lowest free one |
+| Gate | everyone comes in and leaves here; until 0.16.1 only helpers (not in `.claude/agents`) did |
 
 Everyone wears a **dot**: green while actively working, red otherwise (owner, 26 Dec 2026, after seeing the first pictures, in
 which every idle agent stood in the cafeteria and the shirt carried the state).
+
+**Who is in** (0.17.0; owner, 2 Jan 2027: "I do not want all the agents to be available in workstations at a time. only the agents who are working or are waiting for turn others can leave or come
+when meetings or work is getting started"). An agent of the repository has a figure while it is at work, hands back its report, waits for its pay or gets it, is in a meeting, or *waits for its turn*.
+- Claude Code records no agent that was chosen and has not begun, so "its turn" is read from what is recorded: its own job is done, and another one given in the same moment (2 s) is still at work, or
+  ended less than ten seconds ago. Then comes the look back, and it leaves. Only for jobs given together: a tab that keeps one agent busy all day would otherwise hold everybody in.
+- A stopped or failed one does not wait. It comes back in for the look back, as helpers do.
+- Measured over 9 days in three repositories with 15 or 16 agents: until 0.16.1 14 or more were always drawn. By this rule the median is 1 to 3, and 90% of the time at most 2 to 5. One job in five leaves someone waiting: 7%, 29%
+  and 37% of the jobs ended before the rest of their set, for 16 minutes to 3 hours (medians). Letting people stay for 5 to 30 minutes after a job would hardly ever spare a walk: while others were at work, 4 to 13% were called
+  again within 5 minutes.
+- The floor is laid out for the whole team, so that nothing moves when someone comes or goes: desks, plates, folders, chairs in the meeting room.
+- On the way in and out nobody shows a name, as on the way to the coffee: five who come at once would cover each other's. In the first picture after the tab is opened or shown again everyone stands where they belong.
+- The CEO's room is empty when no tab is open. The manager and HR's two are not agents and stay.
+
+**The size of the tab** (0.17.0; owner: "zoom in zoom out option in the app ... without zooming in or out other tabs"). CSS `zoom` on `#sheet`, everything below the top row; the floor is laid out again for the width that is
+left, so at 150% there are fewer desks in a row and nothing has to be scrolled sideways until the floor's least width (560) no longer fits. The buttons stay as large as they were and in their place. The page sends the level, a
+whole number from 50 to 200, and the panel keeps it in the editor's storage (`globalState`), because the page is thrown away whenever the tab is hidden.
+- It is written once the wheel has rested for a second. The editor sends every value it was given back to the extension, where it replaces all that is held, newer values too: in VS Code 150% became 125% again. Until then the
+  panel knows it by itself.
+- Antigravity (Chrome 142) has the newer rules for zoom switched off: `getBoundingClientRect()` tells what lies in the sheet in the sheet's own pixels there, and in the screen's in VS Code. `clientWidth`, `offsetWidth` and the
+  matrix of a walking figure are the sheet's own in both. So nothing in the sheet is compared with the mouse or the window: that is measured at `main` and `.top`, outside it. The scene `zoom` plays under both rules.
+- Ctrl and the wheel: the editors do nothing with it over a
+tab like this one (looked up in both and tried). Their own Ctrl + and − still zoom the whole window: taking those keys is the owner's choice, not asked for.
 
 A **cloud** over a figure marks a recorded exchange only: job given, report handed back, message sent (tab to agent, agent to
 tab, agent to agent). It stays about 10 seconds.

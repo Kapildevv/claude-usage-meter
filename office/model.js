@@ -1,4 +1,4 @@
-// The Office tab's model: who stands where, in which colour, and who is talking to whom. Pure: no disk and
+// The Office tab's model: who is in, who stands where, in which colour, and who is talking to whom. Pure: no disk and
 // no clock of its own (sources.js reads, this file decides, media/office.js draws).
 'use strict'
 
@@ -10,13 +10,13 @@ const TOGETHER = 2_000 // jobs given out together start within one second of eac
 const HUDDLE = 20_000 // looking back on a set of jobs: the way there, and a talk
 const VISITORS = 12 // helpers that come back for it: 95 of 100 real sets had 15 jobs or fewer
 const MAX_STAFF = 24 // more figures than this is a crowd, not a picture
-const BREAK = 60_000 // each minute one idle agent goes for a coffee and one comes back
+const BREAK = 60_000 // each minute the turn for a coffee passes from one agent to the next
 const MAX_BREAK = 4
 const MIN_DESKS = 8 // the owner's sketch: two rows of four
 const TAB_NAMES = new Set(['main', 'team-lead'])
 const WAITS = { 'permission prompt': 'a permission', 'input needed': 'an answer' }
 
-/** Each present figure keeps its desk; a newcomer takes the lowest free one. */
+/** Each of these keeps its place; a newcomer takes the lowest free one. */
 function seat(desks, keys) {
   const here = new Set(keys)
   for (const k of desks.keys()) if (!here.has(k)) desks.delete(k)
@@ -34,7 +34,7 @@ const hash = s => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7)
 
 /**
  * Whose turn it is for a coffee. For show only: Claude Code records no breaks. The turn goes round the whole
- * team in a fixed order, so it depends on the clock alone; someone at work simply misses it.
+ * team in a fixed order, so it depends on the clock alone; someone at work or away simply misses it.
  */
 function onBreak(staff, now) {
   const cups = Math.min(MAX_BREAK, Math.max(1, Math.round(staff.length / 4)))
@@ -44,7 +44,7 @@ function onBreak(staff, now) {
   return { cups, names: new Set(Array.from({ length: cups }, (_, i) => names[(first + i) % round])) }
 }
 
-/** The own agents that get a figure: those active, then those drawn before, then the first of the rest. */
+/** The own agents that have a desk: those who are in, then those who had one before, then the first of the rest. */
 function pickStaff(staff, active, before) {
   if (staff.length <= MAX_STAFF) return staff
   const rank = a => (active.has(a.name) ? 0 : before.has(`staff:${a.name}`) ? 1 : 2)
@@ -52,27 +52,32 @@ function pickStaff(staff, active, before) {
   return staff.filter(a => chosen.has(a))
 }
 
+const endOf = r => (r.state === 'working' ? Infinity : r.endedAt)
+
+/** These jobs in the order they were given, each in one group with the last one as long as `joins` says so. */
+function grouped(jobs, joins) {
+  const out = []
+  for (const r of [...jobs].sort((a, b) => a.startedAt - b.startedAt || (a.id < b.id ? -1 : 1))) {
+    const last = out[out.length - 1]
+    if (last && joins(last, r)) {
+      last.jobs.push(r)
+      last.over = Math.max(last.over, endOf(r))
+    } else out.push({ jobs: [r], over: endOf(r) })
+  }
+  return out
+}
+
+/** The jobs of one tab that were given out together, over or not. */
+const givenTogether = jobs => grouped(jobs, (g, r) => r.startedAt - g.jobs[g.jobs.length - 1].startedAt <= TOGETHER).filter(g => g.jobs.length > 1)
+
 /**
  * The sets of jobs of one tab that are over. Jobs given together are a set, whoever else is at work: a tab can keep one
  * agent busy all day. Those given one by one are a set once nobody of the tab is at work.
  */
 function setsOver(jobs) {
-  const all = [...jobs].sort((a, b) => a.startedAt - b.startedAt || (a.id < b.id ? -1 : 1))
-  const end = r => (r.state === 'working' ? Infinity : r.endedAt)
-  const groups = joins => {
-    const out = []
-    for (const r of all) {
-      const last = out[out.length - 1]
-      if (last && joins(last, r)) {
-        last.jobs.push(r)
-        last.over = Math.max(last.over, end(r))
-      } else out.push({ jobs: [r], over: end(r) })
-    }
-    return out
-  }
-  const given = groups((g, r) => r.startedAt - g.jobs[g.jobs.length - 1].startedAt <= TOGETHER).filter(g => g.jobs.length > 1)
+  const given = givenTogether(jobs)
   const paired = new Set(given.flatMap(g => g.jobs))
-  for (const spell of groups((g, r) => r.startedAt <= g.over)) {
+  for (const spell of grouped(jobs, (g, r) => r.startedAt <= g.over)) {
     const single = spell.jobs.filter(r => !paired.has(r))
     const last = given.find(g => g.over === spell.over && spell.jobs.includes(g.jobs[0]))
     if (last) last.jobs.push(...single)
@@ -121,13 +126,23 @@ function buildOffice(snap, memory = {}) {
   const boss = tabs.length ? { key: 'ceo', kind: 'tab', name: (roles.size === 1 && tabs[0].role) || 'CEO', place: 'ceo', state: sorted[0].state, tabs: sorted } : undefined
 
   // Once a set of jobs is over and its last report is in, those who had one meet their CEO to look back on it.
-  const sets = tabs.flatMap(t => setsOver([...(snap.past ?? []), ...runs].filter(r => r.tab === t.id)).map(s => ({ ...s, tab: `tab:${t.id}` })))
+  const jobsOf = tabs.map(t => [...(snap.past ?? []), ...runs].filter(r => r.tab === t.id))
+  const sets = jobsOf.flatMap((jobs, i) => setsOver(jobs).map(s => ({ ...s, tab: `tab:${tabs[i].id}` })))
   const backAt = new Map() // run -> the set it looks back on right now
   for (const s of sets) if (now - s.over > MEET && now - s.over <= MEET + HUDDLE) for (const r of s.jobs) backAt.set(r.id, s)
   const looking = [...new Set(backAt.values())]
   const mine = name => looking.find(s => s.jobs.some(r => r.type === name))
   const review = sets.sort((a, b) => b.over - a.over)[0]
   memory.review = review // with its jobs, for huddle.js: the page gets no more than the lines below
+
+  // Waiting for their turn: done with their own job, while others that were given one in the same moment are still at it. Until the look back.
+  // Only of jobs given together: of those given one by one nobody can say whether another one comes.
+  const waiting = new Map() // kind of agent -> [its job, whom it waits for]
+  for (const g of jobsOf.flatMap(givenTogether)) {
+    const busy = g.jobs.filter(r => r.state === 'working')
+    const left = busy.length ? busy : g.jobs.filter(r => recent(r.endedAt)) // the last one reports first
+    if (left.length) for (const r of g.jobs) if (r.state === 'done' && !left.includes(r)) waiting.set(r.type, [r, left.map(x => (roster.some(a => a.name === x.type) ? x.type : x.label || x.type))])
+  }
 
   // Pay, after the report and the look back: HR calls whoever finished a job when one of its lines is free, in the order they finished.
   const { pay } = memory // run -> when HR called, undefined while it waits for a line
@@ -148,10 +163,10 @@ function buildOffice(snap, memory = {}) {
   const byType = new Map()
   for (const r of active) byType.set(r.type, [...(byType.get(r.type) ?? []), r])
 
-  // A tab started as an agent is that agent, and any open tab does the CEO's job: neither also sits idle.
+  // A tab started as an agent is that agent, and any open tab does the CEO's job, in an office of its own: neither has a desk among the others.
   const chief = roster.find(a => a.lead && /(^|[-_])ceo$/i.test(a.name)) ?? roster.find(a => a.lead)
-  const staff = roster.filter(a => byType.has(a.name) || !(roles.has(a.name) || (a === chief && tabs.length)))
-  const shown = pickStaff(staff, new Set([...byType.keys(), ...looking.flatMap(s => s.jobs.map(r => r.type))]), memory.desks)
+  const staff = roster.filter(a => byType.has(a.name) || !(roles.has(a.name) || a === chief))
+  const shown = pickStaff(staff, new Set([...byType.keys(), ...waiting.keys(), ...looking.flatMap(s => s.jobs.map(r => r.type))]), memory.desks)
   const shownNames = new Set(shown.map(a => a.name))
 
   // One job given or one report handed back is a phone call. Several at once are a huddle.
@@ -174,8 +189,9 @@ function buildOffice(snap, memory = {}) {
     if (recent(done ? r.endedAt : r.startedAt) && huddles(r)) f.place = 'meeting'
     return Object.assign(f, { state: 'working', tool: done ? undefined : r.tool, reporting: done || undefined, startedAt: r.startedAt })
   }
+  // Who is in: at work, done with a job until it is reported and paid, waiting for the others, or in a meeting. The others are away.
   const coffee = onBreak(shown, now)
-  const people = shown.map(a => {
+  const people = shown.flatMap(a => {
     const base = { key: `staff:${a.name}`, kind: 'staff', name: a.name, about: a.about }
     // It stays with the run it shows until that one is reported and paid.
     const its = byType.get(a.name)
@@ -183,8 +199,11 @@ function buildOffice(snap, memory = {}) {
     memory.shows.set(a.name, r?.id)
     const set = mine(a.name)
     if (r) return atWork(r, base, set)
-    const f = { ...base, place: a === chief && !tabs.length ? 'ceo' : coffee.names.has(a.name) ? 'cafe' : 'desk', state: 'idle', last: snap.lastJobs[a.name] }
-    return set ? lookBack(f, set) : f
+    const f = { ...base, state: 'idle', last: snap.lastJobs[a.name] }
+    if (set) return lookBack(f, set)
+    if (!waiting.has(a.name)) return []
+    const [job, waits] = waiting.get(a.name)
+    return { ...f, place: coffee.names.has(a.name) ? 'cafe' : 'desk', task: job.label || job.type, waits }
   })
   const own = new Set(figureOf.keys())
   const helpers = active
@@ -198,7 +217,8 @@ function buildOffice(snap, memory = {}) {
   const meetings = new Set([...active.filter(r => figureOf.get(r).place === 'meeting' && !figureOf.get(r).back).map(r => r.tab), ...reviews.map(([, s]) => s.jobs[0].tab)])
   if (tabs.some(t => meetings.has(t.id) && t.status !== 'waiting')) boss.place = 'meeting'
 
-  seat(memory.desks, [...people, ...helpers].map(f => f.key))
+  // Whoever is away keeps the desk.
+  seat(memory.desks, [...shown.map(a => `staff:${a.name}`), ...helpers.map(f => f.key)])
   for (const f of [...people, ...helpers]) f.desk = memory.desks.get(f.key)
   // The CEO keeps the chair in its office during a huddle; elsewhere everybody takes the lowest free one.
   const figures = [...(boss ? [boss] : []), ...people, ...helpers, ...visitors]
@@ -208,8 +228,8 @@ function buildOffice(snap, memory = {}) {
     seat(memory[place], there.map(f => f.key))
     for (const f of there) f.seat = memory[place].get(f.key)
   }
-  // The meeting room has a chair for everyone, whoever is in it. It never shrinks: everything below it would jump.
-  memory.chairs = Math.max(memory.chairs, figures.length, ...[...memory.meeting.values()].map(s => s + 1))
+  // The meeting room has a chair for everyone, whoever is in. It never shrinks: everything below it would jump.
+  memory.chairs = Math.max(memory.chairs, figures.length - people.length + shown.length, ...[...memory.meeting.values()].map(s => s + 1))
   const seats = { ceo: 1, cafe: coffee.cups, meeting: memory.chairs }
   // HR is in every office: salaries, who calls and pays, and skills, who shows what the files say of the repository's skills.
   // Claude Code knows no such agents, so they are in no count.
@@ -223,7 +243,12 @@ function buildOffice(snap, memory = {}) {
 
   const desks = Math.max(MIN_DESKS, ...[...memory.desks.values()].map(d => d + 1))
   const plates = Array(desks).fill('')
-  for (const f of people) plates[f.desk] = f.name
+  const away = Array(desks).fill(null) // for each desk whose owner is not in: who that is
+  for (const a of shown) {
+    const desk = memory.desks.get(`staff:${a.name}`)
+    plates[desk] = a.name
+    if (!people.some(f => f.name === a.name)) away[desk] = { name: a.name, about: a.about, last: snap.lastJobs[a.name] }
+  }
   // A folder on a desk for each job its agent finished today. What agents without a desk of their own finished is only counted.
   const today = snap.doneToday ?? {}
   const piles = plates.map(name => (name && Object.hasOwn(today, name) && today[name]) || 0)
@@ -277,6 +302,7 @@ function buildOffice(snap, memory = {}) {
     talks: [...talks.values()].sort((a, b) => b.at - a.at),
     desks,
     plates,
+    away,
     piles,
     done: { total: finished, others: finished - piles.reduce((sum, n) => sum + n, 0) },
     seats,
@@ -284,11 +310,11 @@ function buildOffice(snap, memory = {}) {
     limits: snap.limits, // the 5-hour and the weekly limit as the status bar read them, for the wall board
     skills: snap.skills, // for the shelf in HR's room
     hidden: staff.length - shown.length,
-    counts: { working: working.length, idle: staff.length - people.filter(f => f.state === 'working').length, waiting: states.filter(t => t.state === 'waiting').length, tabs: tabs.length },
+    counts: { working: working.length, idle: people.filter(f => f.state !== 'working' && !f.back).length, meeting: people.filter(f => f.back).length, away: staff.length - people.length, waiting: states.filter(t => t.state === 'waiting').length, tabs: tabs.length },
     review: review && { at: review.over, jobs: review.jobs.length, done: review.jobs.filter(r => r.state === 'done').length, gaps: review.jobs.filter(r => r.state !== 'done').map(r => ({ name: r.type, task: r.label || r.type })) },
     working: working.map(({ key, kind, name, about, task, tool, reporting, startedAt }) => ({ key, name, who: kind === 'helper' ? about : name, task, tool, reporting, startedAt })),
     note: !tabs.length
-      ? 'No Claude Code tab is open in this repository, so nobody is at work.'
+      ? 'No Claude Code tab is open in this repository, so nobody is in.'
       : !roster.length
         ? 'This repository has no agents of its own (.claude/agents). Helpers appear here while a tab uses them.'
         : undefined,

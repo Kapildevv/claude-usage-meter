@@ -1,5 +1,5 @@
-// The Office tab: the agents of one repository, drawn as an office. Read-only: the page can say "ready" or ask
-// for another repository from the list it was sent, and nothing here talks to an agent. Nothing is read or watched while
+// The Office tab: the agents of one repository, drawn as an office. Read-only: the page can say "ready", ask
+// for another repository from the list it was sent, or have its size kept, and nothing here talks to an agent. Nothing is read or watched while
 // the tab is closed or hidden. Two things cost tokens, each within a limit the user sets: after a set of jobs huddle.js asks
 // Claude once about the gaps, and manager.js asks what needs attention when something new has happened. The page can ask for neither.
 'use strict'
@@ -15,8 +15,13 @@ const { follow } = require('./watch.js')
 const VIEW_TYPE = 'claudeOffice'
 const TICK = 2000 // for what a watcher misses, and for what changes with the time alone
 const SOON = 150 // the next look while today's earlier records are still being read back: the longest day seen, 25 looks, is done in a few seconds
+const ZOOM = 'claudeUsageMeter.officeZoom' // the size of the tab, for the next time it is opened
+const isZoom = level => Number.isInteger(level) && level >= 50 && level <= 200
+const REST = 1000 // written once the wheel has come to rest: the editor sends back each value it was given, and a late one undid the next (150% became 125% again)
 const ROUND = 1000 // the manager looks at all repositories, which takes longer: once a second is enough
 
+let size // of the tab, as it was last set in this window
+let keeping // the timer until it is written
 let current
 let reader
 let huddle
@@ -54,6 +59,7 @@ class OfficePanel {
 
   constructor(panel, context) {
     this.panel = panel
+    this.context = context
     this.memory = {}
     this.repos = new Set() // the only repositories the page may ask for: those it was sent
     const icon = name => vscode.Uri.joinPath(context.extensionUri, 'media', name)
@@ -61,6 +67,15 @@ class OfficePanel {
     panel.webview.html = html(panel.webview, context.extensionUri)
     this.disposables = [
       panel.webview.onDidReceiveMessage(m => {
+        if (m?.type === 'zoom') {
+          if (!isZoom(m.level)) return
+          size = m.level
+          clearTimeout(keeping)
+          keeping = setTimeout(() => this.keep(), REST)
+          return
+        }
+        const kept = m?.type === 'ready' && (size ?? context.globalState?.get(ZOOM))
+        if (isZoom(kept)) this.post({ type: 'zoom', level: kept }) // before the office: it is drawn once
         if (m?.type === 'repo' && this.repos.has(m.key)) this.pick = m.key
         else if (m?.type !== 'ready') return
         this.refresh(true)
@@ -99,6 +114,14 @@ class OfficePanel {
     return manager.look(this.offices, { limit: perDay('officeManagerPerDay', 60, 200) })
   }
 
+  /** The size, for after the editor was closed. */
+  keep() {
+    if (!keeping) return
+    clearTimeout(keeping)
+    keeping = undefined
+    this.context.globalState?.update(ZOOM, size)
+  }
+
   refresh(force) {
     if (this.disposed) return // reads nothing, and asks Claude nothing
     try {
@@ -135,6 +158,7 @@ class OfficePanel {
     clearInterval(this.timer)
     clearTimeout(this.soon)
     this.follow()
+    this.keep()
     for (const d of this.disposables) d.dispose()
   }
 }
@@ -154,7 +178,9 @@ function html(webview, extensionUri) {
 </head>
 <body class="office">
 <main>
-<div class="top"><h1>Office</h1><select id="repo" aria-label="Repository"></select><div id="counts"></div></div>
+<div class="top"><h1>Office</h1><select id="repo" aria-label="Repository"></select><div id="counts"></div>
+<div class="zoom" role="group" aria-label="Size of this tab"><button id="smaller" title="Smaller, only this tab (Ctrl and the mouse wheel)" aria-label="Smaller">&minus;</button><button id="size" title="Back to 100%">100%</button><button id="larger" title="Larger, only this tab (Ctrl and the mouse wheel)" aria-label="Larger">+</button></div></div>
+<div id="sheet">
 <p id="fault" role="alert" hidden></p>
 <p id="note" hidden></p>
 <div class="floorwrap"><div id="stage" role="img" aria-label="Office"><svg id="links" aria-hidden="true"></svg></div></div>
@@ -165,7 +191,8 @@ function html(webview, extensionUri) {
 <section id="review" hidden><h2>Last huddle</h2><p id="set"></p><ul id="gaps"></ul><p id="spent"></p></section>
 <section id="jobs" hidden><h2>At work now</h2>
 <table><thead><tr><th>Agent</th><th>Job</th><th>Doing</th><th>For</th></tr></thead><tbody id="rows"></tbody></table></section>
-<p class="foot">Read from the files Claude Code keeps on this computer as soon as they change, and every 2 seconds. The manager watches every repository with an open tab, tells you what needs attention and gives no orders. A green dot means at work, a red one idle. At the desk, green text is a command, a page that fills up an edit, a book reading, a magnifying glass a search. The light goes by this computer's clock. The board in the meeting room shows your 5-hour and weekly limits as the status bar reads them. A folder on a desk is a job its agent finished today in a tab that is still open; from the sixth on, a number says how many. Phones with the same number, joined by a dotted line, are on one call; CEO beside an agent means it is on the phone with the CEO, who stands for every open tab of this repository. When a set of jobs is over the team meets, and Claude is asked once what the gaps are. That and the manager's questions, each within its own daily limit, are all that uses tokens here. On the shelf in HR's room stands a book for each skill of this repository, up to twelve; the skills person there reads for a moment when one was changed or an open tab loaded one, and changes nothing. Coffee breaks and salaries are only for show.</p>
+<p class="foot">Read from the files Claude Code keeps on this computer as soon as they change, and every 2 seconds. The manager watches every repository with an open tab, tells you what needs attention and gives no orders. Only agents with something to do are in: at work, waiting for the others that were given a job with them, or in a meeting. The others are away, and their desks keep their names. A green dot means at work, a red one not. The buttons at the top, or Ctrl and the mouse wheel, change the size of this tab alone. At the desk, green text is a command, a page that fills up an edit, a book reading, a magnifying glass a search. The light goes by this computer's clock. The board in the meeting room shows your 5-hour and weekly limits as the status bar reads them. A folder on a desk is a job its agent finished today in a tab that is still open; from the sixth on, a number says how many. Phones with the same number, joined by a dotted line, are on one call; CEO beside an agent means it is on the phone with the CEO, who stands for every open tab of this repository. When a set of jobs is over the team meets, and Claude is asked once what the gaps are. That and the manager's questions, each within its own daily limit, are all that uses tokens here. On the shelf in HR's room stands a book for each skill of this repository, up to twelve; the skills person there reads for a moment when one was changed or an open tab loaded one, and changes nothing. Coffee breaks and salaries are only for show.</p>
+</div>
 </main>
 <script nonce="${nonce}" src="${media('office.js')}"></script>
 </body>
@@ -182,7 +209,7 @@ function register(context, options) {
   const item = vscode.window.createStatusBarItem('claudeUsageMeter.office', vscode.StatusBarAlignment.Right, 997)
   item.name = 'Claude Office'
   item.text = '$(organization)'
-  item.tooltip = 'Open the Claude Office: this repository\'s agents, at work or idle'
+  item.tooltip = 'Open the Claude Office: who of this repository\'s agents is at work'
   item.command = 'claudeUsageMeter.showOffice'
   const paint = () => (setting('officeItem', true) ? item.show() : item.hide())
   paint()

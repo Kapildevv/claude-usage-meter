@@ -212,6 +212,25 @@
     return redrawn ? 'put' : 'stay'
   }
 
+  /** Who comes in by the gate. Not those of the first picture, and not who waits for the others: the records of a long set are read a piece at a time. */
+  const walksIn = (f, first) => !first && !f.waits
+
+  /** Whom someone waits for: three names at most. */
+  const waitWords = names => (names.length > 3 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : names.join(', ').replace(/, ([^,]*)$/, ' and $1'))
+  const lastJob = (last, now) => last && `Last job: ${last.label || 'unnamed'}, ${span(now - last.at)} ago`
+  /** What an empty desk says of its owner. */
+  const awayWords = ({ name, about, last }, now) => [`${name} is away and comes in for a job or a meeting`, lastJob(last, now), about].filter(Boolean).join('\n')
+
+  // The size of this tab, in percent.
+  const ZOOMS = [50, 60, 70, 80, 90, 100, 110, 125, 150, 175, 200]
+  const zoomed = (level, by) => (by > 0 ? ZOOMS.find(z => z > level) ?? ZOOMS.at(-1) : ZOOMS.findLast(z => z < level) ?? ZOOMS[0])
+  const NOTCH = 50 // a notch of a wheel is about 100, a pinch on a touchpad many small turns
+  /** The wheel was turned: how many steps larger that is, and what is left of the turn for the next one. */
+  function turned(rest, delta) {
+    const sum = rest * delta < 0 ? delta : rest + delta
+    return Math.abs(sum) < NOTCH ? [0, sum] : [sum < 0 ? 1 : -1, 0]
+  }
+
   // A tool in words, and what is seen of it at the desk: one table, so that the picture and the list below it agree.
   const DOING = new Map(Object.entries({
     Bash: ['Running a command', 'run'], PowerShell: ['Running a command', 'run'], Monitor: ['Watching a command', 'run'], BashOutput: ['Watching a command', 'run'],
@@ -285,14 +304,14 @@
 
   /**
    * How wide the words of the bubble are to be, given how many lines they take at a width: as narrow as they get without another line where they fit
-   * into `clear` in three lines, or else as narrow as three lines allow, up to `most`.
+   * into `clear` in three lines, or else as narrow as three lines allow, up to `most`. Never narrower than `least`, the longest word, or that would be broken.
    */
-  function fitting(lines, clear, most) {
-    const beside = clear > 0 && lines(clear) <= 3
+  function fitting(lines, clear, most, least = 0) {
+    const beside = clear > 0 && clear >= least && lines(clear) <= 3
     let high = beside ? clear : most
     const n = beside ? lines(high) : 3
     if (lines(high) > n) return high
-    let low = 0 // too narrow
+    let low = Math.max(0, Math.min(least, high) - 1) // too narrow
     while (high - low > 1) {
       const mid = (low + high) >> 1
       if (lines(mid) > n) low = mid
@@ -357,7 +376,7 @@
     }
   }
 
-  if (typeof module !== 'undefined') module.exports = { act, asked, board, daylight, doing, doneWords, facing, factWords, finished, fitting, floorKey, inLine, inTheDark, layout, legAt, line, move, pile, route, saying, shelf, skillWords, span, spotOf, wire }
+  if (typeof module !== 'undefined') module.exports = { ZOOMS, act, asked, awayWords, board, daylight, doing, doneWords, facing, factWords, finished, fitting, floorKey, inLine, inTheDark, layout, legAt, line, move, pile, route, saying, shelf, skillWords, span, spotOf, turned, waitWords, walksIn, wire, zoomed }
   if (typeof document === 'undefined') return
 
   // ---- drawing -----------------------------------------------------------
@@ -674,7 +693,7 @@
       svg('path', { d: `M${gate.x + 27} ${height - 4}l-13-15v-44l13 9z`, fill: 'url(#o-glass)', 'fill-opacity': 0.75 }), svg('path', { class: 'doorframe', d: `M${gate.x + 27} ${height - 4}l-13-15v-44l13 9z` }))
     text('sign', gate.x + 40, height - 26, 'Gate')
     if (!plan.spots.manager) put(plant(width - 26, plan.corridor + 4))
-    if (model.hidden > 0) text('more', cafe.x + cafe.w - 46, cafe.h - 10, `and ${model.hidden} more, idle`, 'end')
+    if (model.hidden > 0) text('more', cafe.x + cafe.w - 46, cafe.h - 10, `${model.hidden} more without a desk`, 'end')
 
     // Evening: the office lies in the dark, but for a light over everyone at work and in each room that is in use.
     put(svg('rect', { class: 'dark', width, height }))
@@ -910,7 +929,8 @@
     people.delete(key)
     leaveLine(p)
     serve(p, false)
-    p.node.classList.remove('talking', 'break')
+    p.node.classList.remove('talking')
+    p.node.classList.add('break')
     walk(p, [...route(plan, p.spot, plan.gate), plan.outside], () => p.node.remove())
   }
 
@@ -922,7 +942,8 @@
     if (f.back) return `${f.name}, looking back with the team on the jobs that are over\n${f.task ?? ''}`.trim()
     if (f.kind === 'tab') return [`${f.name}: ${f.tabs.length === 1 ? 'the Claude Code tab' : `all ${f.tabs.length} Claude Code tabs`} of this repository`, ...f.tabs.map(t => `${t.task || 'a tab'}: ${t.waits && t.waits !== 'you' ? `waiting for ${t.waits} from you` : STATES[t.state]}`)].join('\n')
     if (f.state === 'working') return `${f.name}, at work for ${span(now - f.startedAt)}\n${f.task}\n${doing(f)}`
-    return [`${f.name}, idle`, f.last && `Last job: ${f.last.label || 'unnamed'}, ${span(now - f.last.at)} ago`, f.about].filter(Boolean).join('\n')
+    if (!f.waits) return `${f.name}, done, waits for the call from HR\n${f.task}`
+    return [`${f.name}, done, waits for ${waitWords(f.waits)}: their jobs were given together, and then all look back on them`, lastJob(f.last, now), f.about].filter(Boolean).join('\n')
   }
 
   /** What is seen at each desk and which lights are on. Nothing starts before its owner has sat down. */
@@ -1014,8 +1035,11 @@
         people.set(f.key, p)
         stage.append(p.node)
         serve(p, f.place === 'cafe')
-        if (first || f.kind === 'staff') put(p, spot)
-        else walk(p, [plan.outside, ...route(plan, plan.gate, spot)])
+        if (walksIn(f, first)) {
+          walk(p, [plan.outside, ...route(plan, plan.gate, spot)])
+          // Several come at once, and their names would lay over each other, as on the way out: no name on the way.
+          p.node.classList.toggle('break', !!p.walk)
+        } else put(p, spot)
       } else {
         const how = move(p.f, f, { resized, redrawn })
         // Its old spot is looked up again: the floor may have been redrawn around it.
@@ -1061,7 +1085,7 @@
         node.dataset.pile = n
         node.querySelector('.pile').replaceChildren(...folders(n))
       }
-      node.title = [at.has(i) ? tip(at.get(i), Date.now()) : model.plates[i] ? `${model.plates[i]}'s desk` : 'A free desk', finished(n)].filter(Boolean).join('\n')
+      node.title = [at.has(i) ? tip(at.get(i), Date.now()) : model.away[i] ? awayWords(model.away[i], Date.now()) : model.plates[i] ? `${model.plates[i]}'s desk` : 'A free desk', finished(n)].filter(Boolean).join('\n')
     })
     talks()
     stations()
@@ -1129,7 +1153,10 @@
         return Math.round(words.scrollHeight / LINE)
       }
       const edge = bubble.offsetWidth - bubble.clientWidth + 20 // the frame and the space to its left and right
-      words.style.width = `${fitting(lines, box.clear - edge, box.w - edge)}px`
+      Object.assign(words.style, { overflowWrap: 'normal', width: 'min-content' })
+      const least = words.offsetWidth + 1 // a part of a pixel is cut off there
+      words.style.overflowWrap = ''
+      words.style.width = `${fitting(lines, box.clear - edge, box.w - edge, least)}px`
     }
     bubble.querySelector('.when').textContent = m.calling ? 'asking Claude…' : when
     bubble.title = text
@@ -1146,7 +1173,9 @@
     const pill = (state, text) => el('span', { class: `count ${state}` }, el('i', {}), text)
     $('counts').replaceChildren(
       pill('working', `${counts.working} working`),
-      pill('idle', `${counts.idle} idle`),
+      ...(counts.idle ? [pill('idle', `${counts.idle} waiting their turn`)] : []),
+      ...(counts.meeting ? [pill('meeting', `${counts.meeting} in the meeting`)] : []),
+      pill('away', `${counts.away} away`),
       ...(counts.waiting ? [pill('waiting', `Waiting for you: ${model.figures.flatMap(f => f.tabs ?? []).filter(t => t.state === 'waiting').map(t => `${t.task || 'a tab'}${t.waits === 'you' ? '' : ` (needs ${t.waits})`}`).join(', ')}`)] : []))
     const pick = $('repo')
     const options = JSON.stringify([repos, repo?.key])
@@ -1157,7 +1186,7 @@
     }
     $('note').textContent = model.note ?? ''
     $('note').hidden = !model.note
-    $('stage').setAttribute('aria-label', `Office of ${repo?.label ?? 'no repository'}: ${counts.working} agents working, ${counts.idle} idle, ${counts.waiting} tabs waiting for you. The table below lists who is at work.`)
+    $('stage').setAttribute('aria-label', `Office of ${repo?.label ?? 'no repository'}: ${counts.working} agents working, ${counts.idle} waiting their turn, ${counts.meeting} in the meeting, ${counts.away} away, ${counts.waiting} tabs waiting for you. The table below lists who is at work.`)
     boss()
     limitsBoard()
     skillShelf()
@@ -1185,7 +1214,45 @@
     $('spent').textContent = `${found.state === 'done' ? 'Claude (Haiku) read what was asked and what was reported, not the work itself, so it can be wrong. ' : ''}${found.limit ? `Today: ${found.calls} of ${found.limit} questions, ${(found.tokens ?? 0).toLocaleString('en-US')} tokens.` : ''}`
   }
 
+  // The size of this tab alone: the editor's own zoom takes every tab with it. The top row stays as it is, so the buttons do not run away from the mouse.
+  let zoom = 100
+  function resize(level) {
+    zoom = level
+    $('sheet').style.zoom = level / 100
+    $('size').textContent = `${level}%`
+    $('smaller').disabled = level <= ZOOMS[0]
+    $('larger').disabled = level >= ZOOMS.at(-1)
+    if (model) draw() // the floor is laid out again for the room there is now
+  }
+  function change(level) {
+    if (level === zoom) return
+    resize(level)
+    vscode.postMessage({ type: 'zoom', level })
+  }
+  $('smaller').addEventListener('click', () => change(zoomed(zoom, -1)))
+  $('larger').addEventListener('click', () => change(zoomed(zoom, 1)))
+  $('size').addEventListener('click', () => change(100))
+  let rest = 0
+  addEventListener('wheel', e => {
+    if (!e.ctrlKey) return
+    e.preventDefault()
+    const [by, left] = turned(rest, e.deltaY)
+    rest = left
+    if (!by) return
+    // What lies under the mouse stays near it. Measured from outside the sheet: what is inside is told in its own pixels by some editors (Antigravity) and in the
+    // screen's by others.
+    const where = () => {
+      const top = document.querySelector('.top').getBoundingClientRect().bottom
+      return [top, document.querySelector('main').getBoundingClientRect().bottom - top]
+    }
+    const [top, height] = where()
+    change(zoomed(zoom, by))
+    const [now, high] = where()
+    scrollBy(0, now + ((e.clientY - top) / height) * high - e.clientY)
+  }, { passive: false })
+
   addEventListener('message', ({ data }) => {
+    if (data?.type === 'zoom') resize(data.level)
     if (data?.type === 'office') {
       if (model && model.repo?.key !== data.model.repo?.key) {
         for (const p of people.values()) {

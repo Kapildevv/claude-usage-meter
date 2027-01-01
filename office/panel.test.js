@@ -1,5 +1,5 @@
 // The tab against a stand-in for the editor: what it registers, the page it serves, and that the page can
-// ask for a redraw or another repository and nothing else.
+// ask for a redraw or another repository, have its size kept, and nothing else.
 'use strict'
 const test = require('node:test')
 const assert = require('node:assert/strict')
@@ -67,7 +67,7 @@ function fakeEditor(settings = {}) {
 }
 const snapshot = pick => ({ repo: { key: pick ?? 'app', label: 'app' }, repos: [{ key: 'app', label: 'app', tabs: 1 }, { key: 'other', label: 'other', tabs: 1 }], roster: [], tabs: [{ id: 't1', title: 'Build', status: 'busy', startedAt: 1 }], runs: [], lastJobs: {}, now: 5 })
 
-test('the Office tab: opens, draws, and obeys only two words from its page', () => {
+test('the Office tab: opens, draws, and obeys only three words from its page', () => {
   const settings = {}
   const { vscode, seen } = fakeEditor(settings)
   const load = Module._load
@@ -182,6 +182,108 @@ test('the Office tab: opens, draws, and obeys only two words from its page', () 
     Module._load = load
     for (const d of context.subscriptions) d.dispose() // also closes the tab; a timer left running would hang this file
     assert.ok(seen.watched?.every(w => w.closed))
+  }
+})
+
+test('the size of the Office tab is kept for the next time, and no other number or word is', () => {
+  const { vscode, seen } = fakeEditor()
+  const load = Module._load
+  Module._load = function (request, ...rest) {
+    return request === 'vscode' ? vscode : load.call(this, request, ...rest)
+  }
+  const kept = new Map()
+  const context = { extensionUri: { path: '/ext' }, subscriptions: [], globalState: { get: key => kept.get(key), update: (key, value) => (kept.set(key, value), Promise.resolve()) } }
+  let reads = 0
+  const reader = { catchUp: () => false, everyone: () => [], snapshot: opts => (reads++, snapshot(opts.pick)) }
+  const quiet = { look: () => undefined }
+  delete require.cache[require.resolve('./panel.js')] // it holds the editor of the test before
+  try {
+    require('./panel.js').register(context, { reader, huddle: quiet, manager: quiet, follow: () => ({ close() {} }) })
+    const open = () => {
+      seen.commands.get('claudeUsageMeter.showOffice')()
+      return seen.panels.at(-1)
+    }
+    const first = open()
+    for (const id of ['smaller', 'size', 'larger']) assert.match(first.webview.html, new RegExp(`<button id="${id}"`))
+    first.say({ type: 'ready' })
+    assert.deepEqual(seen.posted.map(m => m.type), ['office']) // nothing kept yet: the page stays as it is
+    const before = reads
+    first.say({ type: 'zoom', level: 125 })
+    assert.deepEqual([reads, seen.posted.length], [before, 1]) // nothing read or sent for it
+    for (const level of [49, 201, 110.5, '150', NaN, null, undefined, { valueOf: () => 150 }]) first.say({ type: 'zoom', level })
+    first.dispose()
+    assert.deepEqual([...kept.values()], [125])
+    seen.posted.length = 0
+    open().say({ type: 'ready' })
+    assert.deepEqual(seen.posted.map(m => [m.type, m.level]), [['zoom', 125], ['office', undefined]]) // the size first: the office is drawn once
+    // What somebody else left there is not passed on.
+    for (const key of kept.keys()) kept.set(key, '125%')
+    for (const d of context.subscriptions) d.dispose()
+    delete require.cache[require.resolve('./panel.js')]
+    require('./panel.js').register(context, { reader, huddle: quiet, manager: quiet, follow: () => ({ close() {} }) })
+    seen.posted.length = 0
+    open().say({ type: 'ready' })
+    assert.deepEqual(seen.posted.map(m => m.type), ['office'])
+  } finally {
+    Module._load = load
+    for (const d of context.subscriptions) d.dispose()
+  }
+})
+
+test('turning the wheel: every step is known at once, the editor is told the last one only, and a late answer of its own undoes nothing', t => {
+  const { vscode, seen } = fakeEditor()
+  const load = Module._load
+  Module._load = function (request, ...rest) {
+    return request === 'vscode' ? vscode : load.call(this, request, ...rest)
+  }
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  // As in the editor: what was written comes back a little later and replaces everything held, also what is newer. So 150% became 125% again.
+  let held = {}
+  const written = []
+  const globalState = {
+    get: key => held[key],
+    update(key, value) {
+      held = { ...held, [key]: value }
+      const back = { ...held }
+      written.push(value)
+      setTimeout(() => (held = back), 300)
+      return Promise.resolve()
+    },
+  }
+  const reader = { catchUp: () => false, everyone: () => [], snapshot: opts => snapshot(opts.pick) }
+  const quiet = { look: () => undefined }
+  const context = { extensionUri: { path: '/ext' }, subscriptions: [], globalState }
+  const start = () => {
+    delete require.cache[require.resolve('./panel.js')]
+    require('./panel.js').register(context, { reader, huddle: quiet, manager: quiet, follow: () => ({ close() {} }) })
+  }
+  const open = () => {
+    seen.commands.get('claudeUsageMeter.showOffice')()
+    const panel = seen.panels.at(-1)
+    seen.posted.length = 0
+    panel.say({ type: 'ready' })
+    return [panel, seen.posted.find(m => m.type === 'zoom')?.level]
+  }
+  try {
+    start()
+    const [panel] = open()
+    for (const level of [110, 125, 150]) {
+      panel.say({ type: 'zoom', level })
+      t.mock.timers.tick(100)
+    }
+    panel.dispose() // closed at once
+    assert.equal(open()[1], 150)
+    t.mock.timers.tick(5000)
+    assert.deepEqual([open()[1], written], [150, [150]])
+    start() // the editor was started again
+    assert.equal(open()[1], 150)
+    // Closed for good before the wait is over: kept all the same.
+    seen.panels.at(-1).say({ type: 'zoom', level: 90 })
+    for (const d of context.subscriptions) d.dispose()
+    assert.equal(written.at(-1), 90)
+  } finally {
+    Module._load = load
+    for (const d of context.subscriptions) d.dispose()
   }
 })
 

@@ -12,14 +12,20 @@ const snap = over => ({ repo: { key: 'k', label: 'app' }, repos: [], roster: [],
 const office = (over, memory = {}) => buildOffice(snap(over), memory)
 const at = (m, key) => m.figures.find(f => f.key === key)
 
-const resting = f => f.state === 'idle' && (f.place === 'desk' || f.place === 'cafe')
+const ago = (id, type, from, to, over) => run(id, type, { state: 'done', startedAt: NOW - from, endedAt: NOW - to, ...over })
 
-test('own agents: at work at their desk, or resting', () => {
+const resting = f => f.state === 'idle' && (f.place === 'desk' || f.place === 'cafe')
+/** Everyone named is done with a job and waits: somebody who got one in the same moment is still at work. */
+const waiting = names => ({ past: names.map((n, i) => ago(`w${i}`, n, 30 * MIN, 20 * MIN)), runs: [run('long', 'general-purpose', { startedAt: NOW - 30 * MIN })] })
+const away = (m, name) => m.away[m.plates.indexOf(name)]
+
+test('own agents: at work at their desk, or away; the empty desk still knows whose it is', () => {
   const m = office({ roster: [agent('fixer'), agent('qa')], runs: [run('a1', 'fixer')], lastJobs: { qa: { label: 'Checked it', at: NOW - 60 * MIN } } })
   assert.deepEqual([at(m, 'staff:fixer').place, at(m, 'staff:fixer').state, at(m, 'staff:fixer').task], ['desk', 'working', 'job a1'])
-  assert.ok(resting(at(m, 'staff:qa')))
-  assert.deepEqual(at(m, 'staff:qa').last, { label: 'Checked it', at: NOW - 60 * MIN })
-  assert.deepEqual([m.counts.working, m.counts.idle, m.counts.waiting], [1, 1, 0])
+  assert.equal(at(m, 'staff:qa'), undefined)
+  assert.deepEqual(m.plates.slice(0, 3), ['fixer', 'qa', ''])
+  assert.deepEqual(m.away.slice(0, 3), [null, { name: 'qa', about: 'qa does things', last: { label: 'Checked it', at: NOW - 60 * MIN } }, null])
+  assert.deepEqual([m.counts.working, m.counts.idle, m.counts.away, m.counts.waiting], [1, 0, 1, 0])
   assert.deepEqual(m.working.map(w => [w.name, w.task, w.tool]), [['fixer', 'job a1', 'Bash']])
 })
 
@@ -43,18 +49,58 @@ test('the CEO office: one CEO however many tabs are open, amber while any of the
   assert.equal(which.counts.waiting, 2)
 })
 
-test('with no tab open the lead sits idle in its own office', () => {
-  const m = office({ roster: [agent('ceo', { lead: true }), agent('qa')], tabs: [] })
-  assert.equal(at(m, 'staff:ceo').place, 'ceo')
-  assert.ok(resting(at(m, 'staff:qa')))
+test('with no tab open nobody of the team is there, the lead neither', () => {
+  const roster = [agent('ceo', { lead: true }), agent('qa')]
+  const m = office({ roster, tabs: [] })
+  assert.deepEqual(m.figures.map(f => f.kind), ['hr', 'hr'])
+  assert.match(m.note, /No Claude Code tab is open/)
+  // The lead has an office and no desk among the others, so nobody moves to another desk when the first tab opens.
+  assert.deepEqual([m.plates, office({ roster }).plates].map(p => p.filter(Boolean)), [['qa'], ['qa']])
+})
+
+test('whoever is done waits while others of the same set are at work, and leaves when everything is over', () => {
+  const memory = {}
+  const roster = ['fixer', 'qa', 'docs', 'writer'].map(n => agent(n))
+  const set = { startedAt: NOW - 30 * MIN }
+  const fixer = ago('a1', 'fixer', 30 * MIN, 20 * MIN)
+  const lastJobs = { fixer: { label: 'job a1', at: NOW - 20 * MIN } }
+  const look = (ms, ...runs) => office({ roster, lastJobs, past: [fixer], runs, now: NOW + ms }, memory)
+  const two = look(0, run('a2', 'qa', set), run('a3', 'general-purpose', set))
+  const f = at(two, 'staff:fixer')
+  assert.ok(resting(f))
+  assert.deepEqual([f.task, f.waits, f.last], ['job a1', ['qa', 'job a3'], lastJobs.fixer])
+  assert.deepEqual([two.counts.working, two.counts.idle, two.counts.away], [2, 1, 2])
+  assert.deepEqual([away(two, 'fixer'), away(two, 'docs').name], [null, 'docs'])
+  const done = run('a3', 'general-purpose', { ...set, state: 'done', endedAt: NOW })
+  assert.deepEqual(at(look(1000, run('a2', 'qa', set), done), 'staff:fixer').waits, ['qa'])
+  // The last one is done: first its report, then all look back, the last is paid, and everyone has left.
+  const last = run('a2', 'qa', { ...set, state: 'done', endedAt: NOW + 2000 })
+  const there = ms => look(ms, last).figures.filter(x => x.kind === 'staff').map(x => [x.name, x.place])
+  assert.deepEqual(there(3000).map(([n]) => n), ['fixer', 'qa'])
+  assert.deepEqual(there(2001 + MEET), [['fixer', 'meeting'], ['qa', 'meeting']])
+  assert.deepEqual(there(2001 + MEET + HUDDLE), [['qa', 'desk']])
+  assert.deepEqual(there(2001 + MEET + HUDDLE + PAY + 1), [])
+})
+
+test('nobody waits for a job given at another time, by another tab, or after being stopped', () => {
+  const roster = ['fixer', 'qa'].map(n => agent(n))
+  const busy = run('a2', 'qa', { startedAt: NOW - 30 * MIN })
+  const there = (over, ...past) => !!at(office({ roster, past, runs: [busy], ...over }), 'staff:fixer')
+  assert.equal(there({}, ago('a1', 'fixer', 30 * MIN, 20 * MIN)), true)
+  assert.equal(there({}, ago('a1', 'fixer', 29 * MIN, 20 * MIN)), false) // a tab that keeps one agent busy all day does not keep the others
+  assert.equal(there({}, ago('a1', 'fixer', 30 * MIN, 20 * MIN, { state: 'stopped' })), false)
+  assert.equal(there({ tabs: [tab('t1'), tab('t2')] }, ago('a1', 'fixer', 30 * MIN, 20 * MIN, { tab: 't2' })), false)
+  // It has a new job meanwhile: it is at work.
+  const again = office({ roster, past: [ago('a1', 'fixer', 30 * MIN, 20 * MIN)], runs: [busy, run('a3', 'fixer')] })
+  assert.deepEqual([at(again, 'staff:fixer').state, at(again, 'staff:fixer').waits], ['working', undefined])
 })
 
 test('one CEO also where several agents hand out work: the others have a desk like everybody', () => {
   const roster = [agent('planner', { lead: true }), agent('qa'), agent('ceo', { lead: true })]
   for (const tabs of [[], [tab('t1'), tab('t2')]]) {
     const m = office({ roster, tabs })
-    assert.deepEqual(m.figures.filter(f => f.place === 'ceo').map(f => f.name.toLowerCase()), ['ceo'])
-    assert.ok(resting(at(m, 'staff:planner')))
+    assert.deepEqual(m.figures.filter(f => f.place === 'ceo').map(f => f.name), tabs.length ? ['CEO'] : [])
+    assert.deepEqual(m.plates.filter(Boolean), ['planner', 'qa'])
   }
 })
 
@@ -67,11 +113,11 @@ test('one job given, one report handed back: a call with the CEO, and nobody lea
   assert.equal(at(done, 'staff:qa').place, 'desk')
   assert.deepEqual(done.talks, [{ a: 'staff:qa', b: 'ceo', kind: 'report', at: NOW - 1000, boss: 'CEO' }])
   const later = office({ roster: [agent('qa')], runs: [run('a1', 'qa', { state: 'done', endedAt: NOW - MEET - PAY - 1 })] })
-  assert.ok(resting(at(later, 'staff:qa')))
+  assert.equal(at(later, 'staff:qa'), undefined) // it has left
   assert.deepEqual(later.talks, [])
   // Stopped is not a report: no call.
   const stopped = office({ roster: [agent('qa')], runs: [run('a1', 'qa', { state: 'stopped', endedAt: NOW - 1000 })] })
-  assert.ok(resting(at(stopped, 'staff:qa')))
+  assert.equal(at(stopped, 'staff:qa'), undefined)
   assert.deepEqual(stopped.talks, [])
 })
 
@@ -120,10 +166,14 @@ test('desks: own agents keep theirs, a helper keeps its own while others leave, 
 test('a big roster: those at work are always drawn, the rest is a count', () => {
   const roster = Array.from({ length: 60 }, (_, i) => agent(`agent-${String(i).padStart(2, '0')}`))
   const m = office({ roster, runs: [run('a1', 'agent-59')] })
-  assert.equal(m.figures.filter(f => f.kind === 'staff').length, MAX_STAFF)
-  assert.equal(at(m, 'staff:agent-59').state, 'working')
+  assert.deepEqual(m.figures.filter(f => f.kind === 'staff').map(f => [f.name, f.state]), [['agent-59', 'working']])
+  assert.equal(m.plates.filter(Boolean).length, MAX_STAFF)
   assert.equal(m.hidden, 60 - MAX_STAFF)
-  assert.equal(m.counts.idle, 59)
+  assert.deepEqual([m.counts.idle, m.counts.away], [0, 59])
+  // Whoever waits is drawn as well, however far down the list.
+  const names = roster.slice(30).map(a => a.name)
+  const many = office({ roster, ...waiting(names.slice(0, 20)) })
+  assert.equal(many.figures.filter(f => f.kind === 'staff').length, 20)
 })
 
 test('nothing to show says why', () => {
@@ -132,26 +182,30 @@ test('nothing to show says why', () => {
   assert.equal(office({ roster: [agent('qa')] }).note, undefined)
 })
 
-test('seats: the same desk every time, and the same chair in the meeting room while others come and go', () => {
+test('seats: the same desk every time, also after being away, and the same chair in the meeting room while others come and go', () => {
   const memory = {}
   const roster = [agent('a'), agent('b'), agent('c')]
   const idle = office({ roster }, memory)
-  assert.deepEqual(['a', 'b', 'c'].map(n => at(idle, `staff:${n}`).desk), [0, 1, 2])
+  assert.deepEqual(idle.plates.slice(0, 3), ['a', 'b', 'c'])
   assert.equal(idle.seats.ceo, 1)
   const two = office({ roster, runs: [run('r1', 'a', { startedAt: NOW - 2000 }), run('r2', 'b', { startedAt: NOW - 1000 })] }, memory)
   assert.deepEqual(['a', 'b'].map(n => at(two, `staff:${n}`).place), ['meeting', 'meeting'])
-  assert.deepEqual(['a', 'b', 'c'].map(n => at(two, `staff:${n}`).desk), [0, 1, 2])
+  assert.deepEqual(['a', 'b'].map(n => at(two, `staff:${n}`).desk), [0, 1])
+  assert.deepEqual(two.plates, idle.plates)
   assert.equal(two.seats.cafe, idle.seats.cafe) // the cafeteria does not change size with who is in it
   const one = office({ roster, runs: [run('r1', 'a', { startedAt: NOW - MEET - 500 }), run('r2', 'b', { startedAt: NOW - MEET + 500 })] }, memory)
   assert.equal(at(one, 'staff:a').place, 'desk')
   assert.deepEqual([at(one, 'staff:b').place, at(one, 'staff:b').seat], ['meeting', at(two, 'staff:b').seat])
+  // A helper takes no desk of somebody who is away, and the floor does not change with who is in.
+  const helped = office({ roster, runs: [run('h', 'x')] }, memory)
+  assert.deepEqual([at(helped, 'run:h').desk, helped.plates, helped.desks], [3, idle.plates, idle.desks])
 })
 
 test('a lead is not drawn idle while a tab does its job, however the tab was started', () => {
   const roster = [agent('ceo', { lead: true }), agent('qa')]
   const m = office({ roster })
   assert.equal(at(m, 'staff:ceo'), undefined)
-  assert.equal(m.counts.idle, 1)
+  assert.equal(m.counts.away, 1)
   assert.equal(at(office({ roster, runs: [run('a1', 'ceo')] }), 'staff:ceo').place, 'desk') // unless it runs as an agent
 })
 
@@ -160,13 +214,14 @@ test('the list of jobs: a helper is listed by its kind, since its name is the jo
   assert.deepEqual(m.working.map(w => [w.who, w.task]), [['qa', 'job a1'], ['general-purpose', 'job a2']])
 })
 
-test('coffee: a few idle ones at a time, everyone in turn, and never someone at work', () => {
+test('coffee: a few of those who wait at a time, everyone in turn, and never someone at work', () => {
   const names = Array.from({ length: 12 }, (_, i) => `agent-${i}`)
   const memory = {}
   const been = new Set()
   let before
   for (let minute = 0; minute < 12; minute++) {
-    const m = office({ roster: names.map(n => agent(n)), runs: [run('r1', 'agent-3')], now: NOW + minute * BREAK }, memory)
+    const { past, runs } = waiting(names.filter(n => n !== 'agent-3'))
+    const m = office({ roster: names.map(n => agent(n)), past, runs: [...runs, run('r1', 'agent-3')], now: NOW + minute * BREAK }, memory)
     const cafe = m.figures.filter(f => f.place === 'cafe').map(f => f.name)
     assert.ok(cafe.length >= 1 && cafe.length <= 4, `minute ${minute}: ${cafe.length}`)
     assert.ok(m.figures.filter(f => f.kind === 'staff' && f.place === 'desk').length >= 8) // the rest sit at their desks
@@ -180,8 +235,10 @@ test('coffee: a few idle ones at a time, everyone in turn, and never someone at 
 })
 
 test('coffee: a team of one does not live in the cafeteria', () => {
-  const places = Array.from({ length: 9 }, (_, i) => at(office({ roster: [agent('solo')], now: NOW + i * BREAK }), 'staff:solo').place)
+  const places = Array.from({ length: 9 }, (_, i) => at(office({ roster: [agent('solo')], ...waiting(['solo']), now: NOW + i * BREAK }), 'staff:solo').place)
   assert.ok(places.includes('cafe') && places.filter(p => p === 'desk').length >= 5, places.join())
+  // Nobody comes in for a coffee.
+  for (let i = 0; i < 9; i++) assert.deepEqual(office({ roster: [agent('solo')], now: NOW + i * BREAK }).figures.filter(f => f.place === 'cafe'), [])
 })
 
 test('records it cannot read are said out loud', () => {
@@ -195,7 +252,7 @@ test('HR: salaries and skills in every office, no head over them, and neither co
     assert.deepEqual(m.figures.filter(f => f.kind === 'hr').map(f => f.seat), [0, 1])
     assert.equal(m.counts.working, 0)
   }
-  assert.equal(office({ roster: [agent('qa')] }).counts.idle, 1)
+  assert.deepEqual(office({ roster: [agent('qa')] }).counts, { working: 0, idle: 0, meeting: 0, away: 1, waiting: 0, tabs: 1 })
 })
 
 test('skills: at work for a moment after a skill of the repository changed or an open tab loaded one, and salaries has no part in it', () => {
@@ -223,7 +280,7 @@ test('salary: after its report HR calls the agent, once per finished job, and on
   assert.deepEqual([at(paid, 'hr').place, at(paid, 'hr').state], ['payroll', 'working'])
   assert.deepEqual([paid.counts.working, paid.counts.idle, paid.working.length], [0, 1, 0])
   const after = ended(MEET + PAY + 1)
-  assert.ok(resting(at(after, 'staff:qa')))
+  assert.equal(at(after, 'staff:qa'), undefined) // paid, and gone
   assert.deepEqual([after.talks, at(after, 'hr').state], [[], 'idle'])
   assert.deepEqual(ended(MEET + 1, 'stopped').talks, [])
   const helper = office({ runs: [run('a2', 'general-purpose', { state: 'done', endedAt: NOW - MEET - 1 })] }) // before it leaves
@@ -313,7 +370,7 @@ test('salary: HR has four people on the line at once; the others wait at their d
 
 test('salary: whoever was paid before this tab looked is not paid again, a second job is', () => {
   const memory = {}
-  const look = (over, ms) => at(office({ roster: [agent('qa')], runs: [run('a1', 'qa', over)], now: NOW + ms }, memory), 'staff:qa').paid
+  const look = (over, ms) => at(office({ roster: [agent('qa')], runs: [run('a1', 'qa', over)], now: NOW + ms }, memory), 'staff:qa')?.paid
   assert.equal(look({ state: 'done', endedAt: NOW - MEET - PAY - 1 }, 0), undefined)
   assert.equal(look({ startedAt: NOW - 9 * MIN }, 1000), undefined) // a message woke it
   assert.equal(look({ state: 'done', endedAt: NOW + 2000 }, 2000 + MEET + 1), 'a1')
@@ -332,8 +389,6 @@ test('two runs of one own agent: the figure that did the work reports it and is 
   assert.deepEqual([at(look([done, second], MEET + 1), 'staff:qa').paid, at(look([second], MEET + PAY + 2000), 'staff:qa').task], ['a1', 'job a2'])
 })
 
-const ago = (id, type, from, to, over) => run(id, type, { state: 'done', startedAt: NOW - from, endedAt: NOW - to, ...over })
-
 test('a set of jobs is over: everyone who had one meets the CEO to look back, once, and then goes on', () => {
   const memory = {}
   const roster = ['fixer', 'qa', 'docs'].map(n => agent(n))
@@ -345,10 +400,11 @@ test('a set of jobs is over: everyone who had one meets the CEO to look back, on
   assert.deepEqual(m.figures.filter(f => f.place === 'meeting').map(f => f.key), ['ceo', 'staff:fixer', 'staff:qa'])
   assert.deepEqual(m.talks.map(t => [t.b, t.kind, 'call' in t, 'boss' in t]), [['ceo', 'review', false, false], ['ceo', 'review', false, false]])
   assert.deepEqual([m.counts.working, m.figures.some(f => f.paid)], [0, false]) // the pay waits
+  assert.deepEqual([m.counts.meeting, m.counts.idle, m.counts.away], [2, 0, 1]) // in a meeting is not waiting
   assert.deepEqual(m.review, { at: NOW, jobs: 2, done: 2, gaps: [] })
   const after = look(MEET + HUDDLE + 1)
   assert.deepEqual(after.figures.filter(f => f.place === 'meeting'), [])
-  assert.deepEqual([at(after, 'staff:qa').paid, at(after, 'staff:fixer').paid, at(after, 'ceo').place], ['a2', undefined, 'ceo'])
+  assert.deepEqual([at(after, 'staff:qa').paid, at(after, 'staff:fixer'), at(after, 'ceo').place], ['a2', undefined, 'ceo'])
   assert.deepEqual(after.review, m.review) // it can still be read later
 })
 

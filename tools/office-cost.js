@@ -1,5 +1,5 @@
 // node tools/office-cost.js <this folder> <empty folder> [folder of another version] [rounds]: how much processor time the office costs to draw, in a real
-// browser without a graphics card. Two scenes of 4.5 s: `work`, seven agents at their desks, and `walk`, people going for a coffee. By day and by night, and
+// browser without a graphics card. Two scenes of 4.5 s: `work`, seven agents at their desks, and `walk`, people going for a coffee while they wait for the others. By day and by night, and
 // for another version (a folder with its own media/, for example `git worktree add <folder> HEAD`) to compare with. It counts the processor time of the
 // browser's own processes, which other programs disturb less than a stopwatch or a frame counter. They still do: rounds differed by up to a quarter while
 // another program held the computer at 85%. Take several rounds and compare the ranges.
@@ -22,7 +22,9 @@ const roster = ['ceo', 'code-fixer', 'code-reviewer', 'dashboard-designer', 'dat
 const TOOLS = ['Edit', 'Read', 'Bash', 'Grep', undefined, 'mcp__site__open', 'PowerShell']
 const atWork = TOOLS.map((tool, i) => ({ id: `r${i}`, type: roster[i + 1].name, label: 'A job', tab: 't1', state: 'working', startedAt: NOW - 600e3, wroteAt: NOW, tool, messages: [] }))
 // work: everyone sits and works. walk: three minutes later others have their coffee break, so some go and some come back.
-const scenes = { work: [[0, atWork]], walk: [[0, []], [3 * 60e3, []]] }
+const waiting = roster.slice(1).map((a, i) => ({ id: `d${i}`, type: a.name, label: 'A job', tab: 't1', state: 'done', startedAt: NOW - 600e3, endedAt: NOW - 300e3 }))
+const long = [{ ...atWork[0], id: 'long', type: 'general-purpose' }]
+const scenes = { work: [[0, atWork]], walk: [[0, long, waiting], [3 * 60e3, long, waiting]] }
 
 ;(async () => {
   const browser = await chromium.launch()
@@ -34,7 +36,7 @@ const scenes = { work: [[0, atWork]], walk: [[0, []], [3 * 60e3, []]] }
     await p.addInitScript(h => { Date.prototype.getHours = () => h; Date.prototype.getMinutes = () => 0 }, hour)
     await p.goto(url)
     const memory = {}
-    const send = ([ms, runs]) => p.evaluate(m => window.postMessage({ type: 'office', model: m }, '*'), buildOffice({ repo: { key: 'k', label: 'shop-app' }, repos: [{ key: 'k', label: 'shop-app', tabs: 1 }], roster, tabs: [{ id: 't1', title: 'Ship it', role: 'ceo', status: 'busy', startedAt: 1 }], runs, lastJobs: {}, manager: { facts: [], say: 'calm', calls: 0, tokens: 0, limit: 60 }, now: NOW + ms }, memory))
+    const send = ([ms, runs, past = []]) => p.evaluate(m => window.postMessage({ type: 'office', model: m }, '*'), buildOffice({ repo: { key: 'k', label: 'shop-app' }, repos: [{ key: 'k', label: 'shop-app', tabs: 1 }], roster, tabs: [{ id: 't1', title: 'Ship it', role: 'ceo', status: 'busy', startedAt: 1 }], runs, past, lastJobs: {}, manager: { facts: [], say: 'calm', calls: 0, tokens: 0, limit: 60 }, now: NOW + ms }, memory))
     for (const look of looks.slice(0, -1)) await send(look)
     if (looks.length === 1) await send(looks[0])
     await p.waitForTimeout(600)

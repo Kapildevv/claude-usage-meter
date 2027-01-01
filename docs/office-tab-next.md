@@ -3,7 +3,7 @@
 Read first: `docs/office-tab-design.md`, `office/sources.js`, `office/model.js`, `media/office.js`, `media/office.css`.
 0.10.0 is committed and pushed (public: github.com/Kapildevv/claude-usage-meter). 0.11.0 and 0.12.0 are committed on `main` since 27 Dec 2026, each as its own commit, with the
 owner's word. 0.13.0, 0.14.0 and 0.15.0 followed on 28 Dec 2026 in the same way. 0.16.0 followed on 29 Dec 2026, was installed in
-both of the owner's editors and pushed with the five before it; 0.16.1 on 31 Dec 2026 in the same way. The next push needs the owner's word again: the repository is public.
+both of the owner's editors and pushed with the five before it; 0.16.1 on 31 Dec 2026 in the same way. 0.17.0 was committed and installed on 2 Jan 2027, not pushed. The next push needs the owner's word again: the repository is public.
 
 ## Measured on this computer, 26 Dec 2026
 - Commands of agents, all 1,088 records, 40,126 calls: 310 took over 5 min, 77 over 10, 37 over 12, 9 over 20, none over 30
@@ -33,7 +33,7 @@ both of the owner's editors and pushed with the five before it; 0.16.1 on 31 Dec
 
 ## How to check
 - `node --test *.test.js office/*.test.js plan/*.test.js robot/*.test.js` (all pass at 0.11.0)
-- `node tools/office-look.js <this folder> <empty folder> [calls|back|coffee|huddle|manager|work|real]`: pictures, and a check of who walks, talks, drinks, is happy and does what. Seven scenes, each with an
+- `node tools/office-look.js <this folder> <empty folder> [calls|back|coffee|huddle|manager|work|zoom|real]`: pictures, and a check of who is in, walks, talks, drinks, is happy and does what, and of the size. Eight scenes, each with an
   empty folder of its own: three at a time side by side (20 s each). All at once made `calls` fail, which measures two seconds. On the graphics card (`GPU=1`) it is no faster, and four at once hung. The unit tests cannot see a page error. A motion check needs the
   moment in the middle: an end-state check passed while figures jumped.
 - `node tools/office-ide.js <empty folder> <vsix>`: installs into throwaway profiles of both editors and opens the tab.
@@ -206,6 +206,16 @@ required; she only showed a green dot while one of the other two was at work. Sa
 - `closed-tab.test.js` closes every tab while it reads, with timers and watchers left over and with a clean-up that breaks. A new folder with a `panel.js` fails it until it is added there, and so does a
   second place that asks `panel.visible`. Each safeguard was taken out in turn: the test noticed all ten times.
 - Two older tests failed on a busy computer and do not any more: one waited 500 ms for a crash that takes up to 1.2 s to be reported, one let the time budget of a look run on the real clock.
+
+**0.17.0, done on 2 Jan 2027 (committed and installed in both of the owner's editors the same day, not pushed).** A size for this tab alone, and only agents with something to do are in. What was decided, and the numbers
+behind it, stand in the design: "Who is in" and "The size of the tab".
+- `buildOffice()` gives a figure only to who is in; `away` tells each empty desk whose it is. The floor is still laid out for the whole team.
+- The scenes that need people who are not at work give them a job of a set that is still going (`WAIT` in `tools/office-look.js`). A check that finds nobody to look at must fail, not pass.
+- `tools/office-ide.js` found what no other check did: the size that was lost in VS Code and the other zoom rules in Antigravity. It turns a real wheel, looks whether the editor itself changed, and takes the welcome screen of a new
+  Antigravity profile away first: it covers the window, and a click or a turn of the wheel never got to the tab.
+- The test of the call lines took 95 s on a busy computer, nearly all of it for error texts nobody saw. 0.1 s now, with the same checks.
+- 241 unit tests pass, and twelve rules broken one at a time were all noticed. The eight scenes by day and at HOUR=22, `coffee` with SLOW=6 alone at both hours, and both editors pass.
+- Open: Ctrl and + or − still zoom the whole window while this tab is in front. They could be this tab's while it is; the owner has not been asked for a yes.
 
 1. **The limits on the wall board.** The board in the meeting room (`furniture()` in `media/office.js`; two meaningless lines today) shows the 5-hour and the weekly limit as two bars with their
    numbers, from `~/.claude/usage-meter/latest.json`, which the status bar already reads: reuse that reading, add no second one. The board is 82 by 21 px and the wall 32 px high, so it grows

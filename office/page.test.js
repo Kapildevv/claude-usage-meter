@@ -2,7 +2,7 @@
 'use strict'
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { act, asked, board, daylight, doing, doneWords, facing, factWords, finished, fitting, floorKey, inLine, inTheDark, layout, legAt, line, move, pile, route, saying, shelf, skillWords, span, spotOf, wire } = require('../media/office.js')
+const { ZOOMS, act, asked, awayWords, board, daylight, doing, doneWords, facing, factWords, finished, fitting, floorKey, inLine, inTheDark, layout, legAt, line, move, pile, route, saying, shelf, skillWords, span, spotOf, turned, waitWords, walksIn, wire, zoomed } = require('../media/office.js')
 
 const status = require('../format.js')
 
@@ -123,6 +123,49 @@ test('day and night: light at noon, dark at midnight, and no jump in between', (
   assert.ok(channels(daylight(12).high)[2] > channels(daylight(12).high)[0])
 })
 
+test('the size of the tab: one step at a time from wherever it stands, and never past the ends', () => {
+  const up = [50]
+  while (zoomed(up.at(-1), 1) !== up.at(-1)) up.push(zoomed(up.at(-1), 1))
+  assert.deepEqual(up, ZOOMS)
+  const down = [200]
+  while (zoomed(down.at(-1), -1) !== down.at(-1)) down.push(zoomed(down.at(-1), -1))
+  assert.deepEqual(down, [...ZOOMS].reverse())
+  assert.ok(ZOOMS.includes(100))
+  assert.deepEqual([zoomed(103, 1), zoomed(103, -1)], [110, 100]) // a level kept by another version
+})
+
+test('the wheel: one notch is one step, a pinch on a touchpad adds up to one, and turning back starts anew', () => {
+  const steps = (...deltas) => {
+    let rest = 0
+    return deltas.map(d => {
+      const [by, left] = turned(rest, d)
+      rest = left
+      return by
+    })
+  }
+  assert.deepEqual(steps(-100, -100, 100), [1, 1, -1]) // away from you: larger
+  assert.deepEqual(steps(-10, -10, -10, -10, -10, -10), [0, 0, 0, 0, 1, 0])
+  assert.deepEqual(steps(-40, 20, 20, 20), [0, 0, 0, -1])
+  assert.deepEqual(steps(0, 0), [0, 0]) // sideways only
+})
+
+test('who walks in by the gate: whoever comes for a job or a meeting, not who was there before this tab looked', () => {
+  assert.equal(walksIn({ kind: 'staff', place: 'desk', state: 'working' }, false), true)
+  assert.equal(walksIn({ kind: 'helper', place: 'meeting', state: 'idle' }, false), true)
+  assert.equal(walksIn({ kind: 'staff', place: 'desk', state: 'working' }, true), false) // the first picture
+  // The records of a long set are read a piece at a time: someone who waits has been there all along.
+  assert.equal(walksIn({ kind: 'staff', place: 'cafe', state: 'idle', waits: ['qa'] }, false), false)
+})
+
+test('who waits says for whom, and an empty desk says who is away', () => {
+  assert.equal(waitWords(['qa']), 'qa')
+  assert.equal(waitWords(['qa', 'docs']), 'qa and docs')
+  assert.equal(waitWords(['qa', 'docs', 'a', 'b', 'c']), 'qa, docs, a and 2 more')
+  const now = 10 * 3600e3
+  assert.equal(awayWords({ name: 'qa', about: 'Tests things', last: { label: 'Check it', at: now - 2 * 3600e3 } }, now), `qa is away and comes in for a job or a meeting\nLast job: Check it, ${span(2 * 3600e3)} ago\nTests things`)
+  assert.equal(awayWords({ name: 'qa', last: null }, now), 'qa is away and comes in for a job or a meeting')
+})
+
 test('by night only the idle sit in the dark: not whoever waits for you, and nobody in a room that is lit', () => {
   // The one this tab exists to point at: a CEO who waits for you, whether or not another tab works.
   assert.equal(inTheDark({ kind: 'tab', place: 'ceo', state: 'waiting' }), false)
@@ -229,7 +272,9 @@ test('a call\'s line runs from phone to phone and crosses no face, no desk and n
         const [p, q] = [way[i - 1], way[i]]
         assert.ok(p.x === q.x || p.y === q.y, 'straight along the gaps')
         assert.ok(Math.min(p.x, q.x) > 0 && Math.max(p.x, q.x) < width && Math.min(p.y, q.y) > 0)
-        for (const o of solid) assert.ok(!(Math.max(p.x, q.x) > o.l && Math.min(p.x, q.x) < o.r && Math.max(p.y, q.y) > o.t && Math.min(p.y, q.y) < o.b), `${width}, call ${n}: a ${o.what} at ${JSON.stringify([o, p, q])}`)
+        // The words for a fault are put together only when there is one: for the million pieces that are right they took most of this file's time.
+        const o = solid.find(o => Math.max(p.x, q.x) > o.l && Math.min(p.x, q.x) < o.r && Math.max(p.y, q.y) > o.t && Math.min(p.y, q.y) < o.b)
+        if (o) assert.fail(`${width}, call ${n}: a ${o.what} at ${JSON.stringify([o, p, q])}`)
       }
     }
   }
@@ -309,6 +354,11 @@ test('the bubble is only as big as its words: beside the doorway where they fit 
   // No place there at all (a narrow window), and a text that three lines cannot hold: as wide as may be, the page cuts it.
   assert.ok(calm(fitting(calm, 0, 240)) === 3)
   assert.equal(fitting(lines('word '.repeat(90).trim()), 130, 400), 400)
+  // A word is not broken to make it fit beside the doorway ("All cal m."): the page breaks one wherever it has to, so the longest one is told.
+  const breaks = text => width => Math.ceil((text.length * 6) / width)
+  assert.ok(fitting(breaks('All calm.'), 27, 240, 30) >= 30)
+  assert.ok(fitting(breaks('All calm.'), 40, 240, 30) <= 40)
+  assert.equal(fitting(breaks('x'.repeat(200)), 27, 240, 1200), 240) // a word longer than the bubble: broken after all
 })
 
 test('a manager who is switched off leaves by the gate, round the counter', () => {

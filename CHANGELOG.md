@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.17.0
+
+- **Office tab: only agents with something to do are in the office.** They walk in by the gate when they get a job or a meeting starts, and leave after their report and their pay. An agent that
+  is done while others of the same set of jobs are still at work waits for them. Everyone else is away; the empty desk keeps the name and the folders, and hovering it tells the last job.
+  The top row counts those who work, wait their turn, are in the meeting, and are away.
+- **Office tab: a size of its own.** − and + at the top, or Ctrl and the mouse wheel, make it smaller or larger, from 50% to 200%. The editor and the other tabs stay as they are, and the size is
+  kept for the next time. A click on the number goes back to 100%.
+- The manager's bubble does not break a short word in a narrow window any more ("All cal m.").
+- With no Claude Code tab open, the lead does not sit in the CEO's office any more: nobody is in.
+
 ## 0.16.1
 
 - **Office tab: closing it works again.** After the tab was closed, the icon in the status bar only said "Webview is disposed" until the window was reloaded, and the closed tab went on

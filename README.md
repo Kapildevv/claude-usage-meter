@@ -97,13 +97,18 @@ have open as an office, and keeps it live:
 | Place | Who is there |
 |---|---|
 | **CEO** | one CEO for all open Claude Code tabs of this repository, however many; a raised hand and an amber **!** while any of them waits for you, a green dot while any of them works. Hover it for the tabs |
-| **Cafeteria** | a few idle agents having a coffee; who goes changes every minute and is only for show |
+| **Cafeteria** | some of those who wait for the others, having a coffee; who goes changes every minute and is only for show |
 | **Meeting room** | a huddle: several agents given jobs at once, or handing back their reports at once, and the team looking back when a set of jobs is over. The CEO joins them. There is a chair for everyone |
 | **HR** | two people in the corner, neither of them an agent and neither in any count. **Salaries** calls each agent after a finished job and pays it, which makes it happy for two seconds; only for show. **Skills** keeps the shelf on the wall |
-| **Work stations** | the repository's own agents (`.claude/agents`), each at its own desk, working or idle, and helpers at work |
-| **Gate** | helpers that are not the repository's own agents come in and leave here |
+| **Work stations** | the repository's own agents (`.claude/agents`), each at its own desk while it has something to do, and helpers at work |
+| **Gate** | everyone comes in and leaves here |
 | **Corridor** | the office manager at a reception counter, who watches every repository with an open tab, not only this one, and is in no count |
 
+- **Who is in.** An agent comes in when it gets a job or a meeting starts, and leaves once it has handed back its report and been paid. If others were given a job in the same moment and are
+  still at it, it waits for them, and they look back on the jobs together. An agent whose job was given alone does not wait. Everyone else is away: the desk keeps its name and its folders, and hovering it tells
+  the last job. The top row counts who works, who waits their turn, who is in the meeting and who is away.
+- **Size.** **−** and **+** at the top make this tab smaller or larger, from 50% to 200%, and leave the editor and every other tab as they are. So does the mouse wheel while you hold Ctrl.
+  Click the number to go back to 100%. The size is kept for the next time.
 - **The dot** on every figure: green while it is actively working, red when it is not.
 - **What someone is doing** can be seen at the desk. It is the last tool the agent used, by its name; Claude Code records no more than that until the next one.
 
